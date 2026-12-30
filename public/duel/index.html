@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>言灵 · 语音魔法对战</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/shared/hud.css">
+<style>
+  :root { --accent: #ffc23d; }
+  body { background: #05050a; overflow: hidden; }
+  canvas { position: fixed; inset: 0; display: block; }
+  .kai { font-family: "STKaiti", "KaiTi", "Kaiti SC", serif; }
+  .foe, .me { position: fixed; z-index: 5; }
+  .foe { top: 26px; left: 50%; transform: translateX(-50%); width: min(460px, 70vw); text-align: center; }
+  .foe b { font-size: 24px; font-weight: 400; }
+  .bar { height: 6px; background: rgba(255,255,255,.13); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; width: 100%; transform-origin: left; transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+  .foe .bar i { background: #e2483d; }
+  .me { left: 28px; bottom: 112px; width: 190px; font-size: 14px; }
+  .me .bar { margin: 5px 0 12px; }
+  #hp { background: #8fe0a8; } #qi { background: var(--accent); }
+  .book { position: fixed; z-index: 5; right: 28px; top: 50%; transform: translateY(-50%); list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; text-align: right; }
+  .book li { transition: opacity .3s; opacity: .62; }
+  .book li.on { opacity: 1; }
+  .book .kai { display: block; font-size: 27px; line-height: 1.2; letter-spacing: .06em; }
+  .book span span { transition: color .12s, text-shadow .12s; }
+  .book span span.lit { color: var(--c); text-shadow: 0 0 18px var(--c); }
+  .book small { font-size: 13px; opacity: .8; }
+  #shout { position: fixed; z-index: 6; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: clamp(42px, 8vw, 104px); opacity: 0; }
+  #end { position: fixed; z-index: 7; inset: 0; display: none; place-content: center; text-align: center; background: rgba(3,3,8,.55); }
+  #end.show { display: grid; }
+  #end h2 { font-size: clamp(56px, 11vw, 130px); font-weight: 400; margin: 0 0 18px; }
+  #end button { justify-self: center; min-height: 48px; padding: 0 28px; border-radius: 26px; border: 1px solid var(--line); background: var(--accent); color: #14110c; }
+  @media (max-width: 700px) { .book { right: 12px; gap: 9px; } .book .kai { font-size: 19px; } .book small { display: none; } .me { left: 14px; width: 130px; } }
+</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/","pinyin-pro":"/vendor/pinyin-pro/dist/index.mjs"}}</script>
+</head>
+<body>
+<div class="foe"><b class="kai" id="foename">墨魇</b><div class="bar"><i id="foehp"></i></div></div>
+<div class="me">生命<div class="bar"><i id="hp"></i></div>灵力<div class="bar"><i id="qi"></i></div></div>
+<ul class="book" id="book"></ul>
+<div id="shout" class="kai"></div>
+<div id="end"><h2 class="kai"></h2><button>再战一场</button></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

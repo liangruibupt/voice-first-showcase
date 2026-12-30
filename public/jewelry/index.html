@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会接话的珠宝柜台 · 直播助手</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/shared/hud.css">
+<style>
+  :root { --accent: #f3b7a4; --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", SimSun, serif; --paper: #f7f3ef; --text: #2b1d22; --soft: #735f66; --wine: #8d2440; --rule: #ddd1cb; --bar: rgba(24, 14, 20, .82); }
+  body { display: grid; grid-template-columns: minmax(0, 1fr) 372px; height: 100vh; overflow: hidden; background: #1a1016; }
+  .stage { position: relative; min-width: 0; overflow: hidden; }
+  #scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .stage > * { position: absolute; }
+  .title { left: 40px; top: 32px; }
+  .title h1 { font: 400 clamp(48px, 6vw, 88px)/1.05 var(--serif); margin: 0; letter-spacing: .06em; }
+  .title p { margin: 8px 0 0; font-size: 18px; opacity: .85; }
+  #price { left: 40px; bottom: 112px; margin: 0; }
+  #price b { display: block; font: 400 clamp(46px, 5.4vw, 78px)/1 var(--serif); font-variant-numeric: tabular-nums; }
+  #price s { opacity: .65; font-size: 17px; }
+  #price .hid { font-size: 18px; opacity: .8; }
+  #price.on b { animation: rise .7s cubic-bezier(.16, 1, .3, 1); }
+  @keyframes rise { from { transform: translateY(40%); opacity: 0; } }
+  #order { right: 40px; bottom: 112px; min-height: 56px; padding: 0 30px; border: 0; border-radius: 30px; background: #fff; color: var(--text); font-size: 18px; font-weight: 600; visibility: hidden; opacity: 0; transform: translateY(14px); transition: opacity .4s, transform .5s cubic-bezier(.16, 1, .3, 1), visibility .4s; }
+  #order.on { visibility: visible; opacity: 1; transform: none; }
+  #order:disabled { background: #cfc6c2; cursor: default; }
+  #count { inset: 0; display: grid; place-items: center; font: 400 min(56vh, 40vw)/1 var(--serif); pointer-events: none; }
+  #count span { grid-area: 1 / 1; animation: beat .9s cubic-bezier(.16, 1, .3, 1) both; text-shadow: 0 0 60px rgba(0, 0, 0, .35); }
+  @keyframes beat { 0% { transform: scale(1.7); opacity: 0; } 25% { opacity: .95; } 60% { transform: scale(1); opacity: .95; } 100% { opacity: 0; } }
+  #leader { inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #leader path { fill: none; stroke: #fff; stroke-width: 1.4; } #leader circle { fill: #fff; }
+  #note { left: 0; top: 0; width: 250px; pointer-events: none; text-shadow: 0 1px 14px rgba(0, 0, 0, .55); }
+  #note b { display: block; font: 400 34px/1.25 var(--serif); } #note span { font-size: 16px; }
+  #note, #leader { transition: opacity .35s; opacity: 0; } #note.on, #leader.on { opacity: 1; }
+  aside { background: var(--paper); color: var(--text); padding: 26px 26px 20px; display: flex; flex-direction: column; gap: 26px; min-height: 0; overflow: auto; }
+  aside h2 { font-size: 15px; margin: 0 0 10px; color: var(--soft); font-weight: 600; }
+  #alert { border-radius: 10px; padding: 16px 18px; background: #e6eee6; min-height: 124px; }
+  #alert strong { display: block; font-size: 20px; line-height: 1.4; }
+  #alert p { margin: 6px 0 0; line-height: 1.6; } #alert small { font-size: 14px; color: var(--soft); }
+  #alert.bad { background: var(--wine); color: #fff; animation: nudge .4s; } #alert.bad small { color: #ffd9d2; }
+  @keyframes nudge { 25% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
+  #facts { list-style: none; margin: 0; padding: 0; }
+  #facts li { display: flex; gap: 12px; align-items: center; min-height: 40px; font-size: 17px; border-top: 1px solid var(--rule); }
+  #facts svg { flex: none; width: 20px; height: 20px; } #facts path { fill: none; stroke: #2f7a4f; stroke-width: 2.6; stroke-dasharray: 22; stroke-dashoffset: 22; transition: stroke-dashoffset .4s; }
+  #facts circle { fill: none; stroke: #b9a9a4; stroke-width: 1.4; }
+  #facts .said { color: var(--soft); } #facts .said path { stroke-dashoffset: 0; } #facts .said circle { stroke: transparent; }
+  .log { flex: 1; min-height: 130px; display: flex; flex-direction: column; }
+  .log header { display: flex; justify-content: space-between; align-items: baseline; }
+  .log button { border: 0; background: none; color: var(--wine); min-height: 44px; padding: 0 4px; text-decoration: underline; text-underline-offset: 4px; }
+  .log button:disabled { color: #a99a97; text-decoration: none; cursor: default; }
+  #clips { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0; list-style: none; }
+  #clips li { display: grid; grid-template-columns: 52px 1fr; padding: 7px 0; font-size: 15px; line-height: 1.5; }
+  #clips time { color: var(--soft); font-variant-numeric: tabular-nums; } #clips .bad { color: var(--wine); }
+  .hud { left: calc((100vw - 372px) / 2); width: min(760px, calc(100vw - 372px - 48px)); }
+  @media (max-width: 900px) {
+    body { display: block; overflow: auto; height: auto; }
+    .stage { height: 78vh; } aside { padding-bottom: 110px; }
+    .title { left: 20px; top: 18px; } #price { left: 20px; bottom: 24px; } #order { right: 16px; bottom: 26px; padding: 0 20px; font-size: 16px; }
+    .hud { left: 50%; width: calc(100vw - 20px); } #note { width: 168px; } #note b { font-size: 25px; } #note span { font-size: 14px; }
+  }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }</script>
+</head>
+<body>
+<main class="stage">
+  <canvas id="scene" aria-label="当前讲解的珠宝"></canvas>
+  <svg id="leader" aria-hidden="true"><path/><circle r="4"/></svg>
+  <div class="title"><h1 id="name"></h1><p id="type"></p></div>
+  <div id="note"><b></b><span></span></div>
+  <p id="price"></p>
+  <button id="order"></button>
+  <div id="count" aria-hidden="true"></div>
+</main>
+<aside aria-label="主播提示">
+  <section><h2>只给主播看</h2><div id="alert" role="status"></div></section>
+  <section><h2>这件的卖点</h2><ul id="facts"></ul></section>
+  <section class="log"><header><h2>切片清单</h2><button id="export" disabled>导出</button></header><ol id="clips"></ol></section>
+</aside>
+<script type="module" src="main.js"></script>
+</body>
+</html>

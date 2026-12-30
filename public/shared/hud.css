@@ -1,0 +1,29 @@
+:root { --accent: #ffb454; --ink: #f4efe6; --bar: rgba(14, 14, 18, .72); --line: rgba(255, 255, 255, .14); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif; color: var(--ink); }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.hud {
+  --level: 0;
+  position: fixed; z-index: 50; left: 50%; bottom: 22px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; width: min(820px, calc(100vw - 28px)); min-height: 64px; padding: 8px 10px;
+  background: var(--bar); border: 1px solid var(--line); border-radius: 34px; backdrop-filter: blur(18px); color: var(--ink);
+}
+.hud-home { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: inherit; text-decoration: none; font-size: 19px; opacity: .7; }
+.hud-home:hover { opacity: 1; background: var(--line); }
+.hud-mic { flex: none; width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: #14110c; box-shadow: 0 0 0 calc(var(--level) * 16px) color-mix(in srgb, var(--accent) 30%, transparent); transition: box-shadow .08s linear; }
+.hud-mic:disabled { opacity: .35; cursor: not-allowed; }
+.hud[data-state=listening] .hud-mic { background: #ff5d52; color: #fff; }
+.hud-caption { flex: 1; min-width: 0; max-height: 3em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font-size: 17px; line-height: 1.5; }
+.hud-hint { opacity: .62; }
+.hud-partial { color: color-mix(in srgb, var(--accent) 75%, white); }
+.hud-fault { color: #ff9087; }
+.hud-demo { flex: none; min-height: 44px; padding: 0 20px; border-radius: 24px; border: 1px solid var(--line); background: transparent; white-space: nowrap; }
+.hud-demo:hover { background: var(--line); }
+.hud-sim { flex: 1; min-width: 0; }
+.hud-sim .hud-caption { max-height: 1.5em; font-size: 14px; }
+.hud-sim input { width: 100%; border: 0; background: transparent; padding: 4px 0; font-size: 16px; }
+@media (max-width: 560px) { .hud { bottom: 10px; gap: 6px; } .hud-demo { padding: 0 12px; font-size: 14px; } .hud-caption { font-size: 15px; } }

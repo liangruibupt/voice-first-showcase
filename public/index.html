@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开口就行 · 五个实时语音作品</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/shared/hud.css">
+<script type="importmap">{ "imports": { "pinyin-pro": "/vendor/pinyin-pro/dist/index.mjs" } }</script>
+<style>
+  :root { --accent: #ff6b3d; --bg: #cfdbe3; --text: #0f2230; --soft: #41596a; }
+  body { display: flex; flex-direction: column; min-height: 100%; height: 100dvh; padding: 30px 34px 104px; background: var(--bg); color: var(--text); gap: 24px; }
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; }
+  h1 { margin: 0; font-size: clamp(52px, 8.4vw, 124px); font-weight: 900; line-height: .98; letter-spacing: -.02em; white-space: nowrap; }
+  header p { margin: 0 0 .5em; max-width: 25em; font-size: 17px; line-height: 1.75; color: var(--soft); text-wrap: pretty; }
+  main { flex: 1; min-height: 300px; display: flex; gap: 10px; }
+  main a { position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; border-radius: 14px; color: #fff; text-decoration: none; background: #16242e; transition: flex-grow .55s cubic-bezier(.2, .8, .2, 1); }
+  main a.on { flex-grow: 4.2; }
+  main img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--at, 50% 50%); }
+  main a::after { content: ""; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, rgba(8, 14, 20, .86)); }
+  .label { position: absolute; z-index: 1; left: 20px; right: 20px; bottom: 18px; }
+  h2 { margin: 0; font-size: 25px; font-weight: 800; white-space: nowrap; }
+  .label p { width: 30em; max-width: calc(100vw - 110px); margin: 8px 0 0; font-size: 15px; line-height: 1.6; opacity: 0; transition: opacity .2s; }
+  .label q { display: block; margin-top: 6px; color: #ffd2b8; quotes: "“" "”"; }
+  main a.on p { opacity: 1; transition: opacity .4s .25s; }
+  main a.go { flex-grow: 14; }
+  .hud-home, .hud-demo { display: none; }
+  .hud { --bar: #0f2230; }
+  .hud-caption { padding-right: 16px; }
+  @media (max-width: 820px) {
+    body { height: auto; padding: 24px 14px 100px; }
+    header { display: block; }
+    header p { margin-top: 14px; }
+    main { flex-direction: column; }
+    main a, main a.on, main a.go { flex: none; height: 230px; }
+    .label p { opacity: 1; max-width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) { main a, .label p { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>开口就行</h1>
+  <p>五个用实时语音做的作品。话还没说完，画面已经动了。点一张进去，或者打开麦克风说出它的名字。</p>
+</header>
+<main>
+  <a href="/duel/" class="on" style="--at:62% 50%"><img src="/covers/duel.jpg" alt="金色文字巨龙冲向墨色敌人"><div class="label"><h2>言灵</h2><p>念出咒语，说出的字变成武器砸向敌人。<q>天地玄黄，宇宙洪荒</q></p></div></a>
+  <a href="/storybook/" style="--at:50% 50%"><img src="/covers/storybook.jpg" alt="夜晚的立体纸书舞台"><div class="label"><h2>听见</h2><p>一边讲故事，纸片角色一边从书里站起来。<q>森林里住着三只小兔子</q></p></div></a>
+  <a href="/paint/" style="--at:60% 50%"><img src="/covers/paint.jpg" alt="笔触旋转的油画星空"><div class="label"><h2>说画</h2><p>说一句画一层，还能接着改大小、颜色和画风。<q>月亮再大一点</q></p></div></a>
+  <a href="/eda/" style="--at:14% 50%"><img src="/covers/eda.jpg" alt="芯片设计手册与语音回答"><div class="label"><h2>张口问手册</h2><p>不碰键盘问 OpenROAD 手册，回答会念出来并翻到原文。<q>打开第二条</q></p></div></a>
+  <a href="/jewelry/" style="--at:42% 50%"><img src="/covers/jewelry.jpg" alt="丝绸上的红宝石戒指"><div class="label"><h2>珠宝柜台</h2><p>主播说到哪里，镜头就推到哪里，说错价格会悄悄提醒。<q>三，二，一，上链接</q></p></div></a>
+</main>
+<script type="module">
+  import { mountHud } from '/shared/hud.js';
+  import { count } from '/shared/match.js';
+
+  const NAMES = [['言灵', '魔法', '对战', '咒语'], ['听见', '绘本', '故事', '立体书'], ['说画', '画画', '作画', '画一'], ['手册', '芯片', '问答'], ['珠宝', '柜台', '直播', '戒指']];
+  const cards = [...document.querySelectorAll('main a')];
+  const pick = (card) => cards.forEach((c) => c.classList.toggle('on', c === card));
+  for (const c of cards) c.onpointerenter = c.onfocus = () => pick(c);
+
+  const find = (text) => cards.find((c, i) => NAMES[i].some((n) => count(text, n)) || new RegExp(`第[${'一二三四五'[i]}${i + 1}][个张]`).test(text));
+  const voice = await mountHud({ demo: [], placeholder: '点麦克风，说“我想画画”' });
+  voice.on('partial', ({ text }) => find(text) && pick(find(text)));
+  voice.on('final', ({ text }) => {
+    const card = find(text);
+    if (!card) return;
+    pick(card);
+    card.classList.add('go');
+    voice.stop();
+    setTimeout(() => (location.href = card.href), 550);
+  });
+  // Coming back through history restores the page as it was left.
+  addEventListener('pageshow', () => cards.forEach((c) => c.classList.remove('go')));
+</script>
+</body>
+</html>
