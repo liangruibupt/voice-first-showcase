@@ -44,14 +44,6 @@ export function prices(text) {
 
 export const carats = (text) => [...text.matchAll(new RegExp(`(${NUMBER.source})\\s*克拉`, 'g'))].map((m) => parseNumber(m[1])).filter((v) => v > 0);
 
-/** The product mentioned last wins, since a host names the next piece at the end of a hand-over. */
-export function mentioned(text, catalog) {
-  let best = null;
-  let at = -1;
-  for (const p of catalog) for (const m of text.matchAll(p.heard)) if (m.index > at) [at, best] = [m.index, p];
-  return best;
-}
-
 const RULES = [
   { id: 'absolute', law: '绝对化用语', basis: '参考《广告法》第九条', re: /全网最低|史上最低|最(?:好|美|便宜|低价|低|高级|佳|顶级|大|强|贵|纯|优)|第一品牌|全国第一|国家级|独一无二|绝无仅有|顶级|极品/g, say: '换成可以核实的说法，比如“附鉴定证书”' },
   { id: 'invest', law: '升值承诺', basis: '收益承诺风险', re: /保值|升值|增值|稳赚|只涨不跌|包赚|投资首选/g, say: '不谈回报，改说工艺和佩戴场景' },
@@ -78,16 +70,16 @@ export function countdown(text) {
 
 export const goesLive = (text) => /上(?:链接|连接|车)|开(?:抢|拍)/.test(text) && !/(?:没|不|别)[^，。]{0,2}上(?:链接|连接)/.test(text);
 
-/** Checks one finished sentence against the piece on screen. */
-export function audit(text, product) {
+/** Checks one finished sentence against the piece on screen. `claim` is the part of it that is about that piece. */
+export function audit(text, product, claim = text) {
   const alerts = [];
   for (const c of compliance(text)) if (!alerts.some((a) => a.key === c.rule)) alerts.push({ kind: 'word', key: c.rule, title: `“${c.word}”属于${c.law}`, body: c.say, basis: c.basis });
   let priced = false;
-  for (const p of prices(text)) {
+  for (const p of prices(claim)) {
     const right = p.kind === 'list' ? product.list : product.price;
     if (p.value === right) priced ||= p.kind === 'live';
     else alerts.push({ kind: 'price', key: 'price', title: `价格说成了 ${p.value.toLocaleString('en-US')}`, body: `货盘上${p.kind === 'list' ? '原价' : '直播价'}是 ${right.toLocaleString('en-US')} 元，请更正`, basis: '货盘核对' });
   }
-  if (product.carat) for (const c of carats(text)) if (Math.abs(c - product.carat) > 0.1) alerts.push({ kind: 'carat', key: 'carat', title: `克拉数说成了 ${c}`, body: `证书上是 ${product.carat.toFixed(2)} 克拉，请更正`, basis: '货盘核对' });
+  if (product.carat) for (const c of carats(claim)) if (Math.abs(c - product.carat) > 0.1) alerts.push({ kind: 'carat', key: 'carat', title: `克拉数说成了 ${c}`, body: `证书上是 ${product.carat.toFixed(2)} 克拉，请更正`, basis: '货盘核对' });
   return { alerts, priced };
 }

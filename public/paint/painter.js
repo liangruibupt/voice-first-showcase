@@ -1,4 +1,4 @@
-import { STYLES, drawScene, drawItem, starSpots } from './scene.js';
+import { brushOf, drawScene, drawItem, starSpots } from './scene.js';
 
 const make = (w, h) => {
   const c = document.createElement('canvas');
@@ -47,12 +47,13 @@ export class Painter {
   }
 
   setScene(scene) {
-    const restyle = this.scene && this.scene.style !== scene.style;
+    const old = this.px;
+    const restyle = this.scene && JSON.stringify(brushOf(this.scene)) !== JSON.stringify(brushOf(scene));
     this.scene = scene;
-    this.style = STYLES[scene.style];
+    this.style = brushOf(scene);
+    this.palette = (this.style.palette ?? []).map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
     drawScene(this.fg, scene, this.W, this.H);
     drawScene(this.rg, scene, this.W, this.H, true);
-    const old = this.px;
     this.px = this.fg.getImageData(0, 0, this.W, this.H).data;
     this.region = this.rg.getImageData(0, 0, this.W, this.H).data;
     for (let cy = 0; cy < this.ch; cy++) {
@@ -91,6 +92,8 @@ export class Painter {
       for (const o of this.orbs) if ((o[0] - x) ** 2 + (o[1] - y) ** 2 < (near[0] - x) ** 2 + (near[1] - y) ** 2) near = o;
       return Math.atan2(y - near[1], x - near[0]) + Math.PI / 2;
     }
+    // Negative swirl: neighbouring patches lie at different fixed angles, like facets.
+    if (this.style.swirl < 0) return this.style.swirl * (0.8 + (Math.abs(Math.sin(Math.floor((x + y * 0.4) / 70) * 12.99 + Math.floor((y - x * 0.3) / 55) * 78.2) * 437) % 1) * 1.6);
     let vx = 1;
     let vy = n * 0.2;
     for (const [lx, ly, r, spin] of this.lights) {
@@ -105,13 +108,27 @@ export class Painter {
     return Math.atan2(vy, vx);
   }
 
+  /** Pulls a colour halfway towards the painter's palette. Crisp strokes each take one nearby colour, so mixtures stay vivid; soft ones blend. */
+  #mix(...rgb) {
+    if (!this.palette.length) return rgb;
+    const weights = this.palette.map((p) => 1 / (p.reduce((d, v, k) => d + (v - rgb[k]) ** 2, 400)) ** 2);
+    const sum = weights.reduce((a, b) => a + b);
+    let dice = Math.random() * sum;
+    const one = this.palette[Math.max(0, weights.findIndex((w) => (dice -= w) <= 0))];
+    const soft = this.style.soft;
+    return rgb.map((v, k) => {
+      const all = this.palette.reduce((a, p, n) => a + (p[k] * weights[n]) / sum, 0);
+      return (v + one[k] * (1 - soft) + all * soft) / 2;
+    });
+  }
+
   #stroke(x, y, coarse) {
     const s = this.style;
     const i = this.#at(x, y);
     const region = Math.round(this.region[i] / 40);
     const fine = region >= 4;
     const jitter = () => (Math.random() - 0.5) * 2;
-    let [h, sat, l] = toHsl(this.px[i], this.px[i + 1], this.px[i + 2]);
+    let [h, sat, l] = toHsl(...this.#mix(this.px[i], this.px[i + 1], this.px[i + 2]));
     h += jitter() * s.hue * (fine ? 0.5 : 1);
     sat = Math.min(100, sat * s.sat);
     l += jitter() * s.lit * (fine ? 0.6 : 1);
@@ -121,7 +138,8 @@ export class Painter {
     const len = s.len * (eddy < 34 ? 0.35 : 1) * (fine ? 0.38 : 1) * (0.6 + Math.random() * 0.8) * (1 + coarse * 1.4);
     const wid = s.wid * (fine ? 0.55 : 1) * (1 + coarse * 2.2);
     g.globalAlpha = s.alpha;
-    if (!s.len || eddy < 14) {
+    // Short strokes ring the sun, moon and stars too; dab their centres as well.
+    if (!s.len || eddy < 14 || (region === 5 && this.orbs.some(([ox, oy]) => Math.hypot(ox - x, oy - y) < 5))) {
       g.fillStyle = `hsl(${h} ${sat}% ${l}%)`;
       g.beginPath();
       g.arc(x, y, wid * (0.6 + Math.random() * 0.4), 0, 7);
@@ -133,7 +151,7 @@ export class Painter {
       const pts = [[px, py]];
       const steps = 4;
       for (let k = 0; k < steps; k++) {
-        const a = this.#angle(px, py, region);
+        const a = s.swirl < 0 ? back : this.#angle(px, py, region);
         px += (Math.cos(a) * len) / steps;
         py += (Math.sin(a) * len) / steps;
         pts.push([px, py]);
@@ -141,11 +159,16 @@ export class Painter {
       const a = Math.atan2(py - pts[0][1], px - pts[0][0]);
       const [nx, ny] = [-Math.sin(a), Math.cos(a)];
       const n = s.bristles;
+      const soft = s.soft ?? 0;
+      // A single bristle is a flat knife with square ends.
+      g.lineCap = n === 1 ? 'butt' : 'round';
       g.lineWidth = (wid / n) * 1.7;
       for (let b = 0; b < n; b++) {
         const o = ((b + 0.5) / n - 0.5) * wid;
         // One bright and one dark edge read as ridges of thick paint.
-        const ridge = b === 0 ? 7 : b === n - 1 ? -7 : jitter() * 4;
+        const ridge = (n === 1 ? 0 : b === 0 ? 7 : b === n - 1 ? -7 : jitter() * 4) * (1 - soft);
+        // Soft brushes thin out towards their edges, so strokes melt into a glaze.
+        g.globalAlpha = s.alpha * (1 - soft * (0.15 + 0.75 * Math.abs((2 * b + 1) / n - 1)));
         g.strokeStyle = `hsl(${h} ${sat}% ${Math.max(0, Math.min(100, l + ridge))}%)`;
         g.beginPath();
         g.moveTo(pts[0][0] + nx * o, pts[0][1] + ny * o);

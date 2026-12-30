@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Duel, charging, heard } from '../public/duel/logic.js';
-import { cues, outcome } from '../public/storybook/cues.js';
-import { applyOps, blank, quickOps, sanitizeOps } from '../public/paint/scene.js';
+import { cues, forget, idOf, isNews, learn, outcome, sanitizeCast } from '../public/storybook/cues.js';
+import { parseShape } from '../public/storybook/shapes.js';
+import { applyOps, blank, quickMissing, quickOps, sanitizeNames, sanitizeOps } from '../public/paint/scene.js';
 
 const shows = (text) => Object.fromEntries(cues(text).filter((c) => c.type === 'show').map((c) => [c.id, c.n]));
 
@@ -82,8 +83,83 @@ test('paint: keyword fallback understands placement, edits and style', () => {
   assert.deepEqual(quickOps('换成莫奈的风格'), [{ op: 'style', style: 'monet' }]);
 });
 
+const BRUSH = { label: '达芬奇', len: 26, wid: 15, hue: 2, lit: 2, sat: 0.55, alpha: 0.5, swirl: 0, bristles: 8, soft: 0.9, palette: ['#2B2115'] };
+
+test('paint: a made-up brush is clamped, and a broken one is dropped', () => {
+  const [{ brush }] = sanitizeOps([{ op: 'style', brush: { ...BRUSH, len: 9e9, wid: -1, alpha: 0, swirl: -9, bristles: 3.4, palette: ['red', '#2B2115', 'url(x)'], evil: 1 } }]);
+  assert.deepEqual([brush.len, brush.wid, brush.alpha, brush.swirl, brush.bristles, brush.palette], [60, 3, 0.3, -1, 3, ['#2b2115']]);
+  assert.ok(!('evil' in brush));
+  assert.deepEqual(sanitizeOps([{ op: 'style', brush: { ...BRUSH, wid: NaN } }, { op: 'style', brush: { ...BRUSH, label: '' } }]), []);
+  assert.deepEqual(sanitizeOps([{ op: 'style', brush: { ...BRUSH, label: '梵高风格' } }]), [{ op: 'style', style: 'vangogh' }], 'a built-in painter keeps the built-in brush');
+});
+
+test('paint: a made-up brush survives edits and clearing until another style is named', () => {
+  const a = applyOps(blank(), sanitizeOps([{ op: 'style', brush: BRUSH }]));
+  const b = applyOps(a, [{ op: 'add', kind: 'moon' }, { op: 'clear' }]);
+  assert.equal(b.brush.label, '达芬奇');
+  const c = applyOps(b, quickOps('换回梵高'));
+  assert.equal(c.style, 'vangogh');
+  assert.equal(c.brush, undefined);
+  assert.equal(b.brush.label, '达芬奇', 'undo can go back to it');
+});
+
+test('paint: what cannot be painted is named, never swapped for something else', () => {
+  for (const [text, missing] of [['画一只长颈鹿', ['长颈鹿']], ['画一座埃菲尔铁塔', ['埃菲尔铁塔']]]) {
+    assert.deepEqual(quickOps(text), [], text);
+    assert.deepEqual(quickMissing(text), missing, text);
+  }
+  for (const text of ['换成达芬奇的风格', '用毕加索的风格来画', '画一只大海龟', '不要水墨', '换成后印象派']) assert.deepEqual(quickOps(text), [], text);
+  assert.deepEqual(quickOps('把水墨换成莫奈'), [{ op: 'style', style: 'monet' }]);
+  assert.deepEqual(quickMissing('左边种一棵高高的柏树'), []);
+  assert.deepEqual(sanitizeNames(['长颈鹿', '长颈鹿', 7, ' ']), ['长颈鹿']);
+});
+
 test('storybook: a finished sentence settles each character by its last cue', () => {
   const end = (text) => outcome(cues(text)).map((c) => `${c.type}:${c.id}`);
   assert.deepEqual(end('下雨了，后来雨停了'), ['hide:rain']);
   assert.deepEqual(end('到了晚上，月亮出来了，萤火虫也来了'), ['show:night', 'show:moon', 'show:firefly']);
+});
+
+test('storybook: only well-formed paper shapes get through', () => {
+  assert.deepEqual(parseShape('ellipse #e8793b 256 404 92 90 0'), { t: 'ellipse', c: '#e8793b', x: 256, y: 404, rx: 92, ry: 90, a: 0 });
+  assert.equal(parseShape('line #c98a4f 30 M134 336L130 472').w, 30);
+  assert.equal(parseShape('rect #d5493f 24 150 99999 272 40').w, 612);
+  const bad = ['# plan', '<svg onload=alert(1)>', 'path #fff000 M0 0"/><script>', 'path url(#a) M0 0Z', 'ellipse #e8793b 256 x 92 90', 'ellipse red 1 2 3 4', 'face 256 252', 'ring #e8793b 5 1 1', ''];
+  for (const row of bad) assert.equal(parseShape(row), null, row);
+});
+
+test('storybook: a longer name is news even when it starts like a known one', () => {
+  assert.equal(isNews('一只小兔子来了', '兔子'), false);
+  assert.equal(isNews('一只大熊猫来了', '大熊猫'), true);
+  assert.equal(isNews('一只小龙虾来了', '小龙虾'), true);
+  assert.equal(idOf('躲在大树后面', '树'), 'tree');
+});
+
+test('storybook: learnt words cue like built-in ones until they are forgotten', () => {
+  const shown = (text) => cues(text).filter((c) => c.type === 'show').map((c) => [c.id, c.n]);
+  try {
+    learn('大熊猫', 'new:大熊猫', { kind: 'actor', h: 2 });
+    learn('马', 'new:马', { kind: 'actor', h: 2.4 }, '来了三匹马');
+    assert.deepEqual(shown('两只大熊猫来了'), [['new:大熊猫', 2]]);
+    assert.deepEqual(shown('来了三匹马'), [['new:马', 3]]);
+    assert.deepEqual(shown('他马上过了一条马路'), []);
+  } finally {
+    forget('new:大熊猫');
+    forget('new:马');
+  }
+  assert.deepEqual(shown('来了三匹马'), []);
+  assert.deepEqual(shown('一只大熊来了'), [['bear', 1]]);
+});
+
+test('storybook: a casting answer is checked before anyone walks on', () => {
+  const text = '一架飞机、一只小狗、一只野兔和一只狐狸';
+  const who = (name, same_as, kind, size = 2) => ({ name, same_as, kind, size, look: '', gone: false });
+  const { cast, places } = sanitizeCast({
+    cast: [who('飞机', 'boat', 'sky', 99), who('小狗', 'cat', 'actor'), who('野兔', 'rabbit', 'actor'), who('狐狸', 'fox', 'actor'), who('<b>', null, 'actor'), who('雷', null, 'weather')],
+    places: [{ who: '小狗', rel: 'on', what: '飞机' }, { who: '小狗', rel: 'eats', what: '野兔' }, { who: '小狗', rel: 'on', what: '小狗' }],
+  }, text);
+  assert.deepEqual(cast.map((c) => [c.name, c.as]), [['飞机', null], ['小狗', null], ['野兔', 'rabbit']]);
+  assert.equal(cast[0].h, 4.6);
+  assert.deepEqual(places, [{ who: '小狗', rel: 'on', what: '飞机' }]);
+  assert.deepEqual(sanitizeCast(null, text), { cast: [], places: [] });
 });

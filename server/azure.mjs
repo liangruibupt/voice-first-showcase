@@ -49,8 +49,8 @@ export async function chatJson(messages, name, schema, signal) {
   return JSON.parse((await res.json()).choices[0].message.content);
 }
 
-export async function* chatStream(messages, signal) {
-  const res = await post(chatUrl(), JSON_TYPE, chatBody(messages, { stream: true, max_completion_tokens: 900 }), signal);
+export async function* chatStream(messages, signal, maxTokens = 900) {
+  const res = await post(chatUrl(), JSON_TYPE, chatBody(messages, { stream: true, max_completion_tokens: maxTokens }), signal);
   const decoder = new TextDecoder();
   let buf = '';
   for await (const chunk of res.body) {

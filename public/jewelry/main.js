@@ -1,7 +1,8 @@
 import { Vector3 } from 'three';
 import { mountHud } from '../shared/hud.js';
 import { CATALOG } from './catalog.js';
-import { audit, countdown, goesLive, mentioned } from './logic.js';
+import { audit, carats, countdown, goesLive, prices } from './logic.js';
+import { hear } from './stock.js';
 import { Showcase } from './showcase.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,6 +24,10 @@ let alert = null;
 let began = 0;
 let lineAt = 0;
 let counted = 0;
+let early = false; // a partial already raised the message; the final may take it back
+let held = null; // what the host is talking about instead of the card; prices are not taken until a listed piece is named
+const seen = [];
+const missed = [];
 
 const now = () => (began ? (performance.now() - began) / 1000 : 0);
 const stamp = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -45,6 +50,76 @@ function select(p) {
   paintPrice();
 }
 
+const rows = Object.fromEntries(CATALOG.map((p, i) => {
+  const b = el('button');
+  const words = el('span');
+  words.append(el('b', '', p.type), el('small'));
+  b.append(show.stills[p.id], words);
+  b.dataset.n = i + 1;
+  b.title = `${i + 1} 号：${p.name}`;
+  b.onclick = () => choose(p);
+  const li = el('li');
+  li.append(b);
+  $('shelf').append(li);
+  return [p.id, b];
+}));
+
+function paintShelf(maybe = []) {
+  for (const p of CATALOG) {
+    const { stock } = desk[p.id];
+    const b = rows[p.id];
+    b.className = [p === product && 'now', maybe.includes(p) && 'maybe', !stock && 'sold'].filter(Boolean).join(' ');
+    b.setAttribute('aria-pressed', p === product);
+    b.querySelector('small').textContent = `¥${yuan(p.price)} · ${stock ? `剩 ${stock}` : '售罄'}`;
+  }
+  $('tip').textContent = held ? '先说名字，再报价' : '说出名字就切换';
+  $('tip').className = held ? 'held' : '';
+}
+
+let noticeTimer = 0;
+/** A short message for the host; `offers` are pieces to say or tap instead. */
+function notify(title, body, offers = [], maybe = []) {
+  clearTimeout(noticeTimer);
+  const picks = el('div');
+  picks.append(...new Set(offers.filter(Boolean)).values().map((p) => {
+    const b = el('button', '', p.type);
+    b.onclick = () => choose(p);
+    return b;
+  }));
+  $('notice').replaceChildren(el('strong', '', title), el('p', '', body), picks);
+  $('notice').hidden = false;
+  $('alert').hidden = !alert;
+  paintShelf(maybe);
+  noticeTimer = setTimeout(hush, 8000);
+}
+function hush() {
+  clearTimeout(noticeTimer);
+  $('notice').hidden = true;
+  $('alert').hidden = false;
+  paintShelf();
+}
+const tellSold = (p) => notify(`${p.type}已售罄`, '卡片已标出售罄，不能再下单。', [CATALOG.find((q) => q !== p && desk[q.id].stock)]);
+
+/** The piece the host is now talking about, whether named or tapped. */
+function settle(p) {
+  const fresh = p !== settled;
+  select(p);
+  settled = p;
+  if (!fresh) return;
+  seen.push(p.id);
+  clip(`${p.name} 上场`);
+}
+function choose(p) {
+  held = null;
+  hush();
+  if (began) {
+    lineAt = now();
+    settle(p);
+  } else select(p);
+  paintShelf();
+  if (!desk[p.id].stock) tellSold(p);
+}
+
 function paintPrice() {
   const d = desk[product.id];
   const box = $('price');
@@ -55,6 +130,8 @@ function paintPrice() {
   o.className = d.live ? 'on' : '';
   o.disabled = d.stock === 0;
   o.textContent = d.stock ? `模拟下单，剩 ${d.stock} 件` : '已售罄';
+  $('sold').hidden = d.stock > 0;
+  paintShelf();
 }
 $('order').onclick = () => {
   desk[product.id].stock--;
@@ -63,6 +140,7 @@ $('order').onclick = () => {
 
 function tell(a) {
   alert = a;
+  $('alert').hidden = !a && !$('notice').hidden;
   const box = $('alert');
   box.className = a ? 'bad' : '';
   box.replaceChildren(...(a ? [el('strong', '', a.title), el('p', '', a.body), el('small', '', a.basis)] : [el('strong', '', '目前没有问题'), el('p', '', '报错价格、克拉数或说到敏感词，这里会马上提醒。')]));
@@ -128,7 +206,8 @@ const LINES = [
   { text: '来，三，二，一，上链接！', gap: 2600 },
   { text: '接下来看这条钻石项链，主石一克拉，你看这个火彩。', gap: 3400 },
   { text: '再看这只翡翠手镯，冰种，还带着飘绿花。', gap: 3600 },
-  { text: '这条海水珍珠项链，每一颗都是正圆，光泽特别好。', gap: 3400 },
+  { text: '有姐妹问，黄金戒指有吗？', gap: 3000 },
+  { text: '今天没有，不过这条海水珍珠项链，每一颗都是正圆，光泽特别好。', gap: 3400 },
   { text: '这对祖母绿耳坠，用的是阶梯式切割。', gap: 3000 },
   { text: '最后是这条蓝宝石手链，皇家蓝，直播价一万五千八百元。', gap: 2500 },
 ];
@@ -139,23 +218,32 @@ voice.on('state', ({ value }) => {
   if ((value === 'listening' || value === 'demo') && !began) began = performance.now();
 });
 voice.on('speech', () => (lineAt = now()));
+const listen = (text, final) => hear(text, CATALOG, { current: settled ?? product, seen, final, inStock: (p) => desk[p.id].stock > 0 });
+const lost = ({ missing: m }) => notify(`没有上架：${m.name}`, m.near ? '卡片没换，价格先不记。可以说：' : '卡片没换，价格先不记。', [m.near, settled ?? product]);
+
 voice.on('partial', ({ text }) => {
-  const p = mentioned(text, CATALOG);
-  if (p) select(p);
-  mention(text);
+  const h = listen(text, false);
+  if (h.item) select(h.item);
+  if (h.missing) {
+    early = true;
+    return lost(h);
+  }
+  if (held && !h.item) return;
+  mention(h.claim);
   digit(countdown(text));
 });
 voice.on('final', ({ text }) => {
   counted = 0;
   if (!text) return;
   // A partial may have misheard a name and changed the piece; the finished sentence decides.
-  const p = mentioned(text, CATALOG) ?? settled ?? product;
-  const fresh = p !== settled;
-  select(p);
-  settled = p;
-  if (fresh) clip(`${p.name} 上场`);
-  mention(text);
-  const { alerts: found, priced } = audit(text, p);
+  const h = listen(text, true);
+  const p = h.item ?? settled ?? product;
+  if (h.item || h.closed) held = null;
+  const blocked = held;
+  settle(p);
+  const claim = blocked ? '' : h.claim;
+  mention(claim);
+  const { alerts: found, priced } = audit(text, p, claim);
   alerts.push(...found);
   for (const a of found) clip(a.title, true);
   const d = desk[p.id];
@@ -164,16 +252,29 @@ voice.on('final', ({ text }) => {
     d.priced = true;
     show.flash = 0.5;
   }
-  if (goesLive(text) && !d.live) {
-    if (d.priced) {
+  if (goesLive(claim) && !d.live) {
+    if (!d.stock) found.push({ key: 'order', title: `${p.type}已售罄`, body: '没有库存，链接不会打开', basis: '货盘核对' });
+    else if (d.priced) {
       d.live = true;
       show.burst();
       clip('上链接');
     } else found.push({ key: 'order', title: '还没报价就上链接', body: '先报出直播价，链接才会打开', basis: '上架流程' });
   }
+  if (h.missing) {
+    held = h.missing.name;
+    missed.push({ name: held, card: p.id });
+  } else if (h.many) held = h.many[0].type.slice(-2);
   paintPrice();
   if (found.length) tell(found[0]);
   else if (alert && (alert.key !== 'price' || priced)) tell(null);
+
+  if (h.missing) lost(h);
+  else if (h.many) notify(`${held}有 ${h.many.length} 款`, '说全名才会换：', h.many, h.many);
+  else if (h.end) notify('已经是最后一款', '说名字可以回到前面的商品。');
+  else if (blocked && (prices(text).length || carats(text).length || goesLive(text))) notify('这句没有记到卡片上', `刚才说的是${blocked}。要接着讲，先说：`, [p]);
+  else if (h.item && !d.stock) tellSold(p);
+  else if (h.item || h.closed || early) hush();
+  early = false;
 });
 
 tell(null);
@@ -201,4 +302,4 @@ requestAnimationFrame(function loop(t) {
   }
   requestAnimationFrame(loop);
 });
-window.__demo = { desk, clips, alerts, show, get product() { return product?.id; } };
+window.__demo = { desk, clips, alerts, missed, show, get product() { return product?.id; } };

@@ -92,19 +92,103 @@ export const sections = readdirSync(dir)
 export const index = new Index(sections);
 export const section = (id) => sections.find((s) => s.id === id);
 
-const REWRITE = {
+// Chinese names and reading order along the design flow; every title and section comes from the manual itself.
+const FLOW = [
+  ['入门与工具', { openroad: '入门总览', gui: '图形界面', odb: '设计数据库', faq: '常见问题' }],
+  ['网表准备', { rmp: '逻辑重构', cut: '逻辑切分', par: '网表划分', upf: '电源意图', dft: '可测性设计' }],
+  ['版图规划', { ifp: '版图初始化', pad: '焊盘与凸点', ppl: '引脚摆放', mpl: '宏单元布局', ram: '存储器生成', tap: '阱接触单元', pdn: '电源网络' }],
+  ['布局与优化', { gpl: '全局布局', dpl: '详细布局', rsz: '时序修复' }],
+  ['时钟与布线', { cts: '时钟树综合', stt: '斯坦纳树', grt: '全局布线', ant: '天线检查', drt: '详细布线', fin: '金属填充' }],
+  ['签核分析', { est: '寄生估算', rcx: '寄生提取', psm: '压降分析' }],
+];
+
+/** The table of contents. A command and its "Options" sections are one entry, as a reader would expect. */
+export function contents(list, flow = FLOW) {
+  const known = new Set(flow.flatMap(([, names]) => Object.keys(names)));
+  const rest = [...new Set(list.map((s) => s.module))].filter((m) => !known.has(m));
+  let n = 0;
+  return [...flow, ['其他', Object.fromEntries(rest.map((m) => [m, m]))]].map(([group, names]) => ({
+    name: group,
+    chapters: Object.entries(names).flatMap(([module, name]) => {
+      const own = list.filter((s) => s.module === module);
+      if (!own.length) return [];
+      const entries = [];
+      for (const s of own) {
+        const last = entries.at(-1);
+        if (last && s.heading.startsWith(`${last.heading}: `)) last.ids.push(s.id);
+        else entries.push({ heading: s.heading, ids: [s.id] });
+      }
+      return [{ n: ++n, module, name, title: own[0].manual, entries: entries.map((e, i) => ({ ...e, heading: !i && e.heading === own[0].manual ? '概述' : e.heading })) }];
+    }),
+  })).filter((g) => g.chapters.length);
+}
+export const manual = contents(sections);
+const chapters = manual.flatMap((g) => g.chapters);
+
+const INTENTS = ['question', 'toc', 'chapter', 'section', 'source', 'next', 'prev', 'back', 'down', 'up', 'stop', 'resume', 'again', 'fresh', 'sleep', 'help', 'smalltalk', 'offtopic', 'unclear'];
+const ROUTE = {
   type: 'object',
   additionalProperties: false,
-  required: ['question', 'keywords'],
+  required: ['intent', 'chapter', 'n', 'question', 'keywords'],
   properties: {
-    question: { type: 'string', description: 'The corrected, self-contained question in Chinese' },
-    keywords: { type: 'string', description: 'English search keywords, including likely OpenROAD command names' },
+    intent: { type: 'string', enum: INTENTS },
+    chapter: { type: ['string', 'null'], enum: [...chapters.map((c) => c.module), null], description: 'Chapter id, only for chapter and section' },
+    n: { type: ['integer', 'null'], description: 'Section number for section, source number for source, otherwise null' },
+    question: { type: 'string', description: 'For question: the corrected, self-contained question in Chinese. Otherwise empty' },
+    keywords: { type: 'string', description: 'For question: English search keywords, including likely OpenROAD command names. Otherwise empty' },
   },
 };
 
 const GLOSSARY = 'global_placement, detailed_placement, clock_tree_synthesis (CTS), global_route, detailed_route, pdngen (PDN), repair_timing, repair_design, buffer_ports, set_wire_rc, place_pins, rtl_macro_placer, initialize_floorplan, make_tracks, tapcell, check_antennas, repair_antennas, extract_parasitics, analyze_power_grid (IR drop), density_fill, filler_placement, setup/hold slack, WNS, TNS, DRC, LEF/DEF, SDC, Liberty, UPF, DFT/scan chain';
 
-export async function ask({ question, history }, res) {
+const ROUTER = `You are the ears of a hands-free voice assistant for the English OpenROAD (chip physical design) manual. The input is a live speech transcript in Chinese mixed with English. Decide what the speaker wants.
+
+Intents:
+- question: anything to be looked up and answered: chip design, EDA tools, OpenROAD commands, parameters, errors, how to do something, or a follow-up to an earlier answer ("那它的默认值呢", "为什么", "举个例子", "说详细一点"). Asking what a chapter or topic is about is also a question, even while the table of contents is shown: "布线那一章讲什么".
+- toc: show the table of contents of the manual, go back to it, or ask which chapters or content the manual has.
+- chapter: open one chapter, by number or by topic. Set chapter.
+- section: open one numbered or named section of a chapter. Set chapter and n.
+- source: open or return to a source of the last answer. Set n (null if not said).
+- next / prev: the next or previous item of the list on screen (下面那个, 再下一个, 前面那条). back: one level up, or leave this page.
+- down / up: scroll the page.
+- stop: stop talking. resume: go on talking. again: repeat what was said.
+- fresh: clear the conversation, new topic. sleep: rest, stop listening for now.
+- help: what can you do, what can I say, how do I use this assistant.
+- smalltalk: greeting, thanks, praise. offtopic: a clear request unrelated to chips, such as weather, cooking, jokes. unclear: a fragment, noise, talk to someone else, or no guess possible.
+
+Rules:
+- A real question is never a command, even if it contains a command word: "停止条件是什么", "下一步怎么做", "目录里的 LEF 文件怎么读", "怎么打开 GUI", "怎么返回上一步的布局结果" are questions. 下一步, 接下来做什么 and other words about steps of the design flow are always questions, never next. A command asks this assistant to act on the manual or on its voice. 怎么, 如何 or 为什么 plus a tool, file or design object is always a question, whatever is on screen: "怎么打开 GUI" asks how to start the tool, "打开图形界面那章" opens a chapter.
+- Naming a topic with a verb such as 打开, 翻到, 看看, 去, 跳到 opens the chapter: "看看布线那部分" → chapter grt. Plain 布局 → gpl, plain 布线 → grt.
+- "第三个", "第三条" or "3" refers to the list on screen: a chapter while the table of contents is shown, a section while a chapter or section is shown, a source while a source is shown. "第几章" is always a chapter number, "出处" or "来源" always a source. Counting something else is a question: "第三个参数是什么意思".
+- 下一章 and 上一章 (also "下一章是什么") are chapter, counted from the chapter on screen. A chapter number that does not exist: intent chapter with chapter null.
+- Repair homophones before deciding: 木录, 目路, 母录 = 目录; 手側, 手车, 首册 = 手册; 张 or 帐 after a number = 章; 十足 or 始终 = 时钟; 部线 = 布线; 为例 or 违立 = 违例 (violation).
+- Resolve follow-ups using the history. If unsure between a question about chips and anything else, choose question.
+- keywords: include the option name (for example -density) when the user asks about a parameter. EDA terms: ${GLOSSARY}.
+
+Chapters (number, id, name):
+${chapters.map((c) => `${c.n} ${c.module} ${c.name} ${c.title}`).join('\n')}`;
+
+/** Puts what the speaker can see and hear into words, because "第三个" depends on it. */
+function scene({ voice, panel, chapter, n, sources }) {
+  const ch = chapters.find((c) => c.n === chapter);
+  const said = { speaking: 'an answer is being read aloud', paused: 'an answer is paused' }[voice] || 'silent';
+  const list = (Array.isArray(sources) ? sources : []).slice(0, 6).map((id, i) => `${i + 1} ${section(id)?.heading}`).join('\n');
+  let seen = 'the table of contents';
+  if (panel === 'source') seen = `source ${Number(n) || 1} of the last answer`;
+  else if (ch) seen = `chapter ${ch.n} ${ch.module} ${ch.name} (下一章 is ${chapters[ch.n]?.module ?? null}, 上一章 is ${chapters[ch.n - 2]?.module ?? null})${panel === 'section' ? `, section ${Number(n) || 1}` : ''}. Its sections:\n${ch.entries.map((e, i) => `${i + 1} ${e.heading}`).join('\n')}`;
+  return `Voice: ${said}\nOn screen: ${seen}${list ? `\nSources of the last answer:\n${list}` : ''}`;
+}
+
+/** One small, fast model call both understands the intent and, for a question, prepares the search. */
+export async function route(q, past, context, signal) {
+  const r = await chatJson([
+    { role: 'system', content: ROUTER },
+    { role: 'user', content: `${past ? `History:\n${past}\n\n` : ''}${scene(context || {})}\n\nTranscript: ${q}` },
+  ], 'intent', ROUTE, signal);
+  return { ...r, chapter: chapters.find((c) => c.module === r.chapter)?.n ?? null };
+}
+
+export async function ask({ question, history, context: seen }, res) {
   const q = String(question || '').trim().slice(0, 500);
   if (!q) throw Object.assign(new Error('Empty question'), { status: 400 });
   const past = (Array.isArray(history) ? history : []).slice(-3).map((h) => `问：${String(h.q).slice(0, 200)}\n答：${String(h.a).slice(0, 400)}`).join('\n');
@@ -114,12 +198,11 @@ export async function ask({ question, history }, res) {
   res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-cache' });
   const send = (m) => res.write(JSON.stringify(m) + '\n');
   try {
-    const plan = await chatJson([
-      { role: 'system', content: `You prepare searches over the English OpenROAD (chip physical design) manual. The input is a live speech transcript in Chinese mixed with English, so repair misheard EDA terms using this glossary: ${GLOSSARY}. Watch for homophones, such as 为例 or 违立 for 违例 (violation), 十足 for 时钟, 部线 for 布线. In keywords, include the option name (for example -density) when the user asks about a parameter. Resolve follow-ups using the history.` },
-      { role: 'user', content: `${past ? `History:\n${past}\n\n` : ''}Transcript: ${q}` },
-    ], 'search_plan', REWRITE, gone.signal);
+    const plan = await route(q, past, seen, gone.signal);
+    if (plan.intent === 'question') plan.question ||= q;
+    send({ type: 'intent', ...plan });
+    if (plan.intent !== 'question') return res.end();
     const hits = index.search(plan.keywords, 6);
-    send({ type: 'plan', ...plan });
     send({ type: 'sources', sources: hits.map((h, i) => ({ n: i + 1, id: h.id, module: h.module, manual: h.manual, heading: h.heading })) });
 
     const context = hits.map((h, i) => `[${i + 1}] ${h.manual} › ${h.heading}\n${h.text.slice(0, 4000)}`).join('\n\n---\n\n');

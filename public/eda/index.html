@@ -17,36 +17,53 @@
   #state { font-size: 15px; color: var(--green); margin: 0 0 8px; }
   h1 { font-size: clamp(24px, 2.5vw, 36px); line-height: 1.36; font-weight: 600; margin: 0; text-wrap: pretty; max-height: 4.1em; overflow: hidden; }
   h1.live { color: var(--soft); }
-  #answer { flex: 1; min-height: 0; overflow: auto; margin-top: 26px; font-size: 20px; line-height: 1.85; padding-right: 12px; scroll-behavior: smooth; }
+  :is(#answer, #note) { flex: 1; min-height: 0; overflow: auto; margin-top: 26px; font-size: 20px; line-height: 1.85; padding-right: 12px; scroll-behavior: smooth; }
   #answer span { transition: background .25s; border-radius: 4px; }
   #answer .now { background: #ffdcb8; box-shadow: 0 0 0 4px #ffdcb8; }
-  #answer .tail { color: var(--soft); }
+  :is(#answer, #note) .tail { color: var(--soft); }
   #answer b.id, #sheet code { font: 500 .88em Consolas, "Cascadia Mono", monospace; color: var(--green); overflow-wrap: anywhere; }
   #answer button.cite { border: 0; background: none; color: var(--copper); padding: 0 3px; min-width: 24px; font-size: .78em; font-weight: 600; vertical-align: 2px; }
   pre { font: 15px/1.65 Consolas, "Cascadia Mono", monospace; margin: 12px 0; padding: 14px 18px; background: #0c1f1a; color: #c9f0dd; border-radius: 8px; overflow-x: auto; white-space: pre; }
-  #answer p { margin: 0 0 14px; }
+  :is(#answer, #note) p { margin: 0 0 14px; }
   #answer .item { padding-left: 22px; border-left: 3px solid #a9bfb3; margin-bottom: 10px; line-height: 1.7; }
-  #answer ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; color: var(--soft); }
-  #answer li q { quotes: "“" "”"; color: var(--text); }
+  :is(#answer, #note) ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; color: var(--soft); }
+  :is(#answer, #note) ul + p { margin-top: 14px; }
+  :is(#answer, #note) li q { quotes: "“" "”"; color: var(--text); }
   .manual { min-height: 0; display: flex; flex-direction: column; background: var(--paper); border-radius: 10px; box-shadow: 0 18px 50px -24px rgba(10, 40, 30, .5); overflow: hidden; }
-  #tabs { display: flex; flex: none; border-bottom: 1px solid var(--rule); overflow-x: auto; scrollbar-width: none; }
+  #tabs { display: flex; flex: none; border-bottom: 1px solid var(--rule); overflow-x: auto; scrollbar-width: none; scroll-padding-left: 90px; }
   #tabs button { flex: 1 0 auto; max-width: 220px; min-height: 52px; padding: 6px 14px; border: 0; background: none; text-align: left; font-size: 13px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #tabs button b { color: var(--copper); font-size: 16px; margin-right: 7px; }
-  #tabs button[aria-selected=true] { color: var(--text); box-shadow: inset 0 -3px var(--copper); }
+  #tabs button[aria-current] { color: var(--text); box-shadow: inset 0 -3px var(--copper); }
+  #tabs .toc { flex: none; position: sticky; left: 0; background: var(--paper); font-size: 16px; font-weight: 600; color: var(--green); border-right: 1px solid var(--rule); padding: 6px 22px; }
+  #tabs .to-source { color: var(--copper); font-size: 15px; }
   #sheet { flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 60px; font-size: 15px; line-height: 1.7; }
   #sheet h2 { font-size: 23px; margin: 0; overflow-wrap: anywhere; }
   #sheet h2 + p { color: var(--soft); margin: 4px 0 18px; font-size: 14px; }
+  #sheet h3 { font-size: 15px; font-weight: 600; margin: 22px 0 8px; }
+  #sheet .up { border: 0; background: none; padding: 0; min-height: 32px; color: var(--green); }
+  .contents { columns: 2; column-gap: 26px; }
+  .contents section { break-inside: avoid; margin-bottom: 14px; }
+  #sheet .contents h3 { margin: 0 0 2px; color: var(--copper); }
+  .entry { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 32px; padding: 3px 6px; margin-left: -6px; border: 0; border-radius: 6px; background: none; text-align: left; font-size: 18px; line-height: 1.35; }
+  .entry:hover { background: #e9f0ea; }
+  .entry b { flex: none; width: 1.5em; text-align: right; color: var(--copper); font-variant-numeric: tabular-nums; }
+  .entry .name { min-width: 0; overflow-wrap: anywhere; }
+  .entry small { display: block; font-size: 12px; color: var(--soft); }
+  .sections .entry { min-height: 38px; padding: 6px; border-top: 1px solid var(--rule); border-radius: 0; font-size: 17px; }
   #sheet a { color: var(--green); }
   #sheet pre { font-size: 13px; }
   #sheet .hit { background: #ffe7cf; box-shadow: 0 0 0 7px #ffe7cf; border-radius: 3px; }
   #sheet pre.hit { background: #0c1f1a; box-shadow: 0 0 0 4px var(--accent); border-radius: 8px; }
   #sheet .row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; padding: 8px 0; border-top: 1px solid var(--rule); }
   #sheet .row.wide { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
+  @media (min-width: 1400px) {
+    .contents { column-gap: 14px; } .contents section { margin-bottom: 9px; } .contents .entry { min-height: 29px; padding: 2px 6px; } .contents .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .contents small { display: inline; margin-left: 9px; }
+  }
   @media (max-width: 860px) {
     body { overflow: auto; }
     main { height: auto; grid-template-columns: minmax(0, 1fr); padding: 18px 16px 110px; gap: 20px; }
     #die { width: 92px; height: 92px; } .ask { gap: 16px; } h1 { font-size: 21px; }
-    #answer { font-size: 17px; max-height: none; } .manual { height: 70vh; }
+    :is(#answer, #note) { font-size: 17px; max-height: none; } .manual { height: 70vh; scroll-margin-bottom: 90px; } #sheet { padding: 18px 16px 40px; }
   }
 </style>
 </head>
@@ -55,8 +72,9 @@
   <section class="talk">
     <div class="ask"><canvas id="die" aria-hidden="true"></canvas><div><p id="state" role="status"></p><h1 id="question"></h1></div></div>
     <div id="answer" tabindex="0"></div>
+    <div id="note" tabindex="0" hidden></div>
   </section>
-  <section class="manual" aria-label="OpenROAD 手册"><div id="tabs" role="tablist"></div><article id="sheet" tabindex="0"></article></section>
+  <section class="manual" aria-label="OpenROAD 手册"><nav id="tabs" aria-label="目录和出处"></nav><article id="sheet" tabindex="0"></article></section>
 </main>
 <script type="module" src="main.js"></script>
 </body>

@@ -6,6 +6,7 @@ export class Speaker {
   playing = null;
   paused = false;
   level = 0;
+  #run = 0;
 
   constructor({ voice, onStart, onIdle }) {
     Object.assign(this, { voice, onStart, onIdle });
@@ -30,16 +31,17 @@ export class Speaker {
     }
     if (this.paused || !this.queue.length) return;
     const item = (this.playing = this.queue.shift());
+    const run = ++this.#run;
     const audio = this.#fetch(item);
     if (this.queue[0]) this.#fetch(this.queue[0]);
     const pcm = await audio;
-    if (this.playing !== item) return;
+    if (run !== this.#run) return;
     if (pcm?.length) {
       this.ctx ??= new AudioContext();
       this.tap ??= Object.assign(this.ctx.createAnalyser(), { fftSize: 512 });
       this.tap.connect(this.ctx.destination);
       await this.ctx.resume();
-      if (this.playing !== item) return;
+      if (run !== this.#run) return;
       const buf = this.ctx.createBuffer(1, pcm.length, 16000);
       const ch = buf.getChannelData(0);
       for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
@@ -51,7 +53,7 @@ export class Speaker {
       src.start();
       await ended;
     }
-    if (this.playing !== item) return;
+    if (run !== this.#run) return;
     this.playing = null;
     if (this.queue.length) this.#pump();
     else this.onIdle();
@@ -60,6 +62,7 @@ export class Speaker {
   /** Stops mid-sentence; resume() starts that sentence again. */
   pause() {
     this.paused = true;
+    this.#run++;
     const item = this.playing;
     this.playing = null;
     if (!item) return;
@@ -75,12 +78,18 @@ export class Speaker {
   clear() {
     const all = [this.playing, ...this.queue].filter(Boolean);
     this.queue = [];
+    this.#run++;
     this.playing = null;
     this.paused = false;
     for (const i of all) {
       i.abort.abort();
       i.src?.stop();
     }
+  }
+
+  /** True while there is something left to say, even if paused. */
+  get held() {
+    return this.busy || this.queue.length > 0;
   }
 
   get busy() {

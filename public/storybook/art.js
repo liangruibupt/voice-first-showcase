@@ -255,16 +255,109 @@ const ART = {
   },
 };
 
-/** Cut the drawing out of white card: a white rim plus paper grain. */
-export function cutout(id) {
-  const layer = () => {
-    const c = document.createElement('canvas');
-    c.width = c.height = 560;
-    return [c, c.getContext('2d')];
+const layer = () => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 560;
+  return [c, c.getContext('2d')];
+};
+
+/** Draws one shape written by the model (see shapes.js). */
+export function drawShape(g, s) {
+  if (s.t === 'ellipse') ell(g, s.c, s.x, s.y, s.rx, s.ry, (s.a * Math.PI) / 180);
+  else if (s.t === 'path') path(g, s.c, s.d);
+  else if (s.t === 'rect') {
+    g.fillStyle = s.c;
+    g.beginPath();
+    g.roundRect(s.x, s.y, s.w, s.h, s.r);
+    g.fill();
+  } else if (s.t === 'ring') {
+    g.strokeStyle = s.c;
+    g.lineWidth = s.w;
+    g.beginPath();
+    g.arc(s.x, s.y, s.r, 0, 7);
+    g.stroke();
+  }
+  else if (s.t === 'line') line(g, s.c, s.w, s.d);
+  else if (s.t === 'face') face(g, s.x, s.y, s.gap, s.r);
+  else {
+    ell(g, '#2b2230', s.x, s.y, s.r, s.r * 1.15);
+    ell(g, '#fff', s.x + s.r * 0.3, s.y - s.r * 0.4, s.r * 0.35);
+  }
+}
+
+/** The blank sheet that stands in for a character while it is being drawn. */
+export function blankCard(name) {
+  const [c, g] = layer();
+  const sheet = () => {
+    g.fillStyle = '#fffaf0';
+    g.beginPath();
+    g.roundRect(30, 14, 500, 536, 26);
+    g.fill();
+    g.setLineDash([16, 13]);
+    g.lineWidth = 4;
+    g.strokeStyle = '#c9b796';
+    g.stroke();
+    g.setLineDash([]);
   };
+  sheet();
+  g.fillStyle = '#9a8566';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `${Math.min(150, 440 / name.length)}px KaiTi, STKaiti, serif`;
+  g.fillText(name, 280, 280);
+  let empty = true;
+  return {
+    canvas: c,
+    glue(shape) {
+      if (empty) sheet();
+      empty = false;
+      g.save();
+      g.translate(280, 285);
+      g.scale(0.88, 0.88);
+      g.translate(-256, -256);
+      g.shadowColor = 'rgba(70,40,15,.35)';
+      g.shadowBlur = 5;
+      g.shadowOffsetY = 3;
+      drawShape(g, shape);
+      g.restore();
+    },
+  };
+}
+
+/** The model rarely fills its box exactly, so stand the drawing on the ground line (or centre it in the sky). */
+function fit(shapes, hanging) {
+  const [c, g] = layer();
+  g.translate(24, 24);
+  shapes.forEach((s) => drawShape(g, s));
+  const px = g.getImageData(0, 0, 560, 560).data;
+  let [x0, y0, x1, y1] = [560, 560, 0, 0];
+  for (let y = 0; y < 560; y++) {
+    for (let x = 0; x < 560; x++) {
+      if (px[(y * 560 + x) * 4 + 3] < 40) continue;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+  }
+  if (x1 < x0) throw new Error('Nothing on the paper');
+  const [w, h] = [x1 - x0 + 1, y1 - y0 + 1];
+  const k = Math.min(2, 484 / Math.max(w, h));
+  return { draw: (a) => a.drawImage(c, x0, y0, w, h, 256 - (w * k) / 2, hanging ? 256 - (h * k) / 2 : 492 - h * k, w * k, h * k), top: (h * k) / 512 };
+}
+
+export function cutoutOf(shapes, hanging) {
+  const { draw, top } = fit(shapes, hanging);
+  return { canvas: cut(draw), top };
+}
+
+export const cutout = (id) => cut(ART[id]);
+
+/** Cut the drawing out of white card: a white rim plus paper grain. */
+function cut(draw) {
   const [art, a] = layer();
   a.translate(24, 24);
-  ART[id](a);
+  draw(a);
   const [white, w] = layer();
   w.drawImage(art, 0, 0);
   w.globalCompositeOperation = 'source-in';

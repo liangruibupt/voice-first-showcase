@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { cutout } from './art.js';
+import { blankCard, cutout, cutoutOf } from './art.js';
 import { CAST } from './cues.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -29,6 +29,8 @@ export class Book {
     this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 80);
     this.items = [];
     this.textures = new Map();
+    this.tops = new Map();
+    this.pageNo = 0;
     this.weather = {};
     this.night = false;
     this.utterance = 0;
@@ -184,16 +186,67 @@ export class Book {
   }
 
   #texture(id) {
-    if (!this.textures.has(id)) {
-      const t = new THREE.CanvasTexture(cutout(id));
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = 8;
-      this.textures.set(id, t);
-    }
+    if (!this.textures.has(id)) this.textures.set(id, this.#map(cutout(id)));
     return this.textures.get(id);
   }
 
-  show(id, n = 1) {
+  #map(canvas) {
+    const t = new THREE.CanvasTexture(canvas);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  }
+
+  /** Stands a named blank card in for a new character; pieces are glued on as they arrive, then it is cut out. */
+  sketch(id, name) {
+    const card = blankCard(name);
+    const blank = this.#map(card.canvas);
+    const shapes = [];
+    this.textures.set(id, blank);
+    return {
+      glue: (shape) => {
+        shapes.push(shape);
+        card.glue(shape);
+        blank.needsUpdate = true;
+      },
+      finish: () => {
+        const { canvas, top } = cutoutOf(shapes, CAST[id].kind === 'sky');
+        this.textures.set(id, this.#map(canvas));
+        this.tops.set(id, top);
+        for (const i of this.items) if (i.id === id) i.reveal = 0;
+        setTimeout(() => blank.dispose(), 2000);
+      },
+      drop: () => {
+        this.hide(id);
+        this.textures.delete(id);
+        setTimeout(() => blank.dispose(), 2000);
+      },
+    };
+  }
+
+  /** Puts one character on, or behind, another; `down` puts it back on its own spot. */
+  place(who, rel, what) {
+    if (who === what) return;
+    const on = (id) => this.items.filter((i) => i.id === id && !i.leaving);
+    if (rel === 'down') return on(who).forEach((i) => this.#seat(i));
+    const hosts = on(what);
+    if (!hosts.length) return;
+    on(who).forEach((i, k) => {
+      const item = hosts[k % hosts.length];
+      // The newest sentence wins: whatever the host itself sits on must not lead back to its rider.
+      for (let h = item; h; h = h.host?.item) if (h.host?.item === i) this.#seat(h);
+      this.#seat(i, { rel, item, k: Math.floor(k / hosts.length) });
+    });
+  }
+
+  #seat(i, host) {
+    if (i.host?.item === host?.item && i.host?.rel === host?.rel) return;
+    i.host = host;
+    // Someone already standing hops over; a newcomer pops up in the right place.
+    i.hop = i.open > 0.3 ? { from: i.pivot.position.clone(), t: 0 } : undefined;
+  }
+
+  show(id, n = 1, born = this.utterance) {
     const { kind } = CAST[id];
     if (id === 'night' || id === 'day') {
       this.night = id === 'night';
@@ -213,15 +266,21 @@ export class Book {
     }
     if (id === 'rainbow') this.weather.rain = false;
     const have = this.items.filter((i) => i.id === id && !i.leaving).length;
-    for (let k = have; k < n; k++) this.#pop(id, kind, (k - have) * 0.14);
+    for (let k = have; k < n; k++) this.#pop(id, kind, (k - have) * 0.14, born, !k);
   }
 
-  #pop(id, kind, delay) {
+  #pop(id, kind, delay, born, first) {
     const row = ROWS[kind];
     const spots = id === 'house' ? [0.15, -3.8, ...row.xs] : row.xs;
     const free = spots.filter((x) => !this.items.some((i) => i.kind === kind && !i.leaving && Math.abs(i.x - x) < 0.6));
-    if (!free.length) return;
-    const h = HEIGHT[id];
+    if (!free.length) {
+      // A full row still makes room for a new face: whoever has been there longest leaves.
+      const oldest = first && this.items.filter((i) => i.kind === kind && !i.leaving && i.born < born).sort((a, b) => a.born - b.born)[0];
+      if (!oldest) return;
+      oldest.leaving = true;
+      free.push(oldest.x);
+    }
+    const h = HEIGHT[id] ?? CAST[id].h;
     const x = id === 'rainbow' ? 0.3 : free[0] + rnd(-0.12, 0.12);
     const geo = new THREE.PlaneGeometry(h * 1.09, h * 1.09).translate(0, kind === 'sky' ? 0 : h * 0.5, 0);
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: this.#texture(id), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.95 }));
@@ -237,7 +296,7 @@ export class Book {
       pivot.add(string);
     }
     this.scene.add(pivot);
-    this.items.push({ id, kind, x, y, z, h, pivot, mesh, open: 0, vel: 0, delay, seed: rnd(0, 9), born: this.utterance });
+    this.items.push({ id, kind, x, y, z, h, pivot, mesh, open: 0, vel: 0, delay, seed: rnd(0, 9), born });
   }
 
   /** Speech recognition may revise "bears" into "rabbits"; put back what the revision no longer mentions. */
@@ -264,9 +323,9 @@ export class Book {
     this.items.filter((i) => i.id === id && !i.leaving).forEach((i) => (i.vel += 2));
   }
 
-  hide(id) {
+  hide(id, born) {
     if (id in this.weather) this.weather[id] = false;
-    this.items.filter((i) => i.id === id).forEach((i) => (i.leaving = true));
+    this.items.filter((i) => i.id === id && (born === undefined || i.born === born)).forEach((i) => (i.leaving = true));
   }
 
   turn() {
@@ -274,6 +333,7 @@ export class Book {
     this.weather = {};
     this.night = false;
     this.flip = 0;
+    this.pageNo++;
   }
 
   #particles() {
@@ -346,12 +406,56 @@ export class Book {
     if (k >= 1) this.flip = undefined;
   }
 
+  /** Runs after everyone has moved: finishes a card's flip, and carries riders along with their hosts, hosts first. */
+  #settle(i, dt) {
+    if (i.settled === this.t) return;
+    i.settled = this.t;
+    if (i.reveal !== undefined) {
+      i.reveal = Math.min(1, i.reveal + dt / 0.7);
+      if (i.reveal >= 0.5) i.mesh.material.map = this.textures.get(i.id) ?? i.mesh.material.map;
+      i.mesh.rotation.y = (i.reveal < 0.5 ? i.reveal : i.reveal - 1) * Math.PI;
+      if (i.reveal === 1) i.reveal = undefined;
+    }
+    if (i.host?.item.leaving) this.#seat(i);
+    const at = i.pivot.position;
+    if (i.host) {
+      const { item, rel, k } = i.host;
+      this.#settle(item, dt);
+      const tall = (o) => o.h * (this.tops.get(o.id) ?? 0.93);
+      const side = (k % 2 ? -1 : 1) * Math.ceil(k / 2);
+      // Sky figures hang by their middle, all others stand on their feet.
+      const foot = (item.kind === 'sky' ? -tall(item) / 2 : 0) + (i.kind === 'sky' ? tall(i) / 2 : 0);
+      at.copy(item.pivot.position);
+      if (rel === 'behind') {
+        at.x += item.h * 0.27 * (k % 2 ? -1 : 1);
+        at.y += foot;
+        at.z -= 0.5 + k * 0.15;
+      } else {
+        // A rider sits just behind its mount, so that the mount hides its legs, and leans with it.
+        const lean = item.mesh.rotation.z + item.pivot.rotation.z;
+        const up = foot + tall(item) * (rel === 'ride' ? 0.42 : 0.97);
+        at.x += side * 0.5 * Math.cos(lean) - up * Math.sin(lean);
+        at.y += up * Math.cos(lean) + side * 0.5 * Math.sin(lean);
+        at.z += rel === 'ride' ? -0.08 : 0.04;
+        i.mesh.rotation.z = lean;
+      }
+    }
+    if (!i.hop) return;
+    i.hop.t = Math.min(1, i.hop.t + dt / 0.7);
+    const { from, t } = i.hop;
+    at.lerpVectors(from, (this.goal ??= new THREE.Vector3()).copy(at), t * t * (3 - 2 * t));
+    at.y += Math.sin(t * Math.PI) * 0.5;
+    if (t === 1) i.hop = undefined;
+  }
+
   update(dt) {
     this.t += dt;
     this.excite = Math.max(0, this.excite - dt * 0.3);
     const gust = this.fx.wind.level;
     for (const i of this.items) {
-      if ((i.delay -= dt) > 0) continue;
+      i.delay -= dt;
+      i.pivot.visible = i.delay <= 0;
+      if (!i.pivot.visible) continue;
       // Under-damped spring: cut-outs overshoot upright and rock back, like a real pop-up.
       const goal = i.leaving ? 0 : 1;
       i.vel += ((goal - i.open) * 70 - i.vel * (i.leaving ? 15 : 6.2)) * dt;
@@ -363,8 +467,10 @@ export class Book {
         pivot.position.y = i.y + (1 - i.open) * 6;
         pivot.rotation.z = Math.sin(t * 0.9) * (0.035 + gust * 0.12);
         pivot.rotation.y = Math.sin(t * 0.6) * 0.22;
-        if (i.id === 'bird' || i.id === 'cloud' || i.id === 'balloon') pivot.position.x = i.x + Math.sin(t * 0.3) * 0.5;
+        pivot.position.x = i.x + (i.id === 'star' || i.id === 'sun' || i.id === 'moon' ? 0 : Math.sin(t * 0.3) * 0.5);
+        pivot.position.z = i.z;
       } else {
+        pivot.position.set(i.x, i.y, i.z);
         pivot.rotation.x = (i.open - 1) * Math.PI * 0.49;
         pivot.rotation.z = Math.sin(t * 2.6) * gust * 0.05;
         if (i.kind === 'actor') {
@@ -375,6 +481,7 @@ export class Book {
         }
       }
     }
+    for (const i of this.items) this.#settle(i, dt);
     this.items = this.items.filter((i) => {
       if (!i.leaving || i.open > 0.03) return true;
       i.pivot.removeFromParent();

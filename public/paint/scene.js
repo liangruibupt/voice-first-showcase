@@ -6,6 +6,10 @@ export const STYLES = {
   ink: { label: '水墨 · 写意', len: 30, wid: 7, hue: 0, lit: 8, sat: 0.14, alpha: 0.4, swirl: 0.35, bristles: 4 },
 };
 
+/** Ranges for a brush invented by the model when the speaker names another painter. Negative swirl turns the flow into angular facets. */
+export const BRUSH = { len: [0, 60], wid: [3, 18], hue: [0, 40], lit: [0, 20], sat: [0, 1.8], alpha: [0.3, 1], swirl: [-1, 2], bristles: [1, 8], soft: [0, 1] };
+export const brushOf = (scene) => STYLES[scene.style] ?? scene.brush;
+
 const DEF = {
   sun: [0.74, 0.27, '#ffc23a'], moon: [0.76, 0.22, '#fff0b8'], star: [0.5, 0.22, '#fff3b0', 14], cloud: [0.4, 0.22, '#f3f1ee', 3],
   bird: [0.45, 0.3, '#23222e', 6], balloon: [0.3, 0.3, '#e2543c'], mountain: [0.5, 0.62, '#4d6aa0', 1], sea: [0.5, 0.62, '#2a6fa3'],
@@ -22,6 +26,27 @@ export const blank = () => ({ sky: ['#8fb7d9', '#f2e3c4'], style: 'vangogh', ite
 const num = (v, lo, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
 const hex = (v) => (HEX.test(v || '') ? v.toLowerCase() : undefined);
 
+/** Names come from the model and end up on screen: letters and digits only, short. */
+const word = (v, max) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N}·]/gu, '').slice(0, max) : '');
+
+export function sanitizeNames(list) {
+  return [...new Set((Array.isArray(list) ? list : []).map((v) => word(v, 10)).filter(Boolean))].slice(0, 4);
+}
+
+export function sanitizeBrush(b) {
+  const label = word(b?.label, 12).replace(/的?(?:画风|风格|画法)$/, '').slice(0, 8);
+  if (!label) return undefined;
+  const out = { label };
+  for (const [k, [lo, hi]] of Object.entries(BRUSH)) {
+    out[k] = num(b[k], lo, hi);
+    if (out[k] === undefined) return undefined;
+  }
+  out.bristles = Math.round(out.bristles);
+  out.palette = (Array.isArray(b.palette) ? b.palette : []).map(hex).filter(Boolean).slice(0, 6);
+  const lacks = word(b.lacks, 10);
+  return lacks ? { ...out, lacks } : out;
+}
+
 /** Model output is untrusted: keep known fields only, clamped to sane ranges. */
 export function sanitizeOps(ops) {
   return (Array.isArray(ops) ? ops : []).slice(0, 16).flatMap((o) => {
@@ -32,9 +57,15 @@ export function sanitizeOps(ops) {
       x: num(o.x, 0, 1), y: num(o.y, 0, 1), size: num(o.size, 0.3, 3), count: num(o.count, 1, 40),
       color: hex(o.color), color2: hex(o.color2),
       style: Object.hasOwn(STYLES, o.style || '') ? o.style : undefined,
+      brush: o.op === 'style' ? sanitizeBrush(o.brush) : undefined,
     };
+    if (c.brush) {
+      // A built-in painter keeps the hand-tuned brush.
+      c.style = Object.keys(STYLES).find((id) => STYLES[id].label.split(' ')[0] === c.brush.label.split('·')[0]);
+      if (c.style) c.brush = undefined;
+    }
     for (const k in c) if (c[k] === undefined) delete c[k];
-    const ok = { add: c.kind, update: c.target, remove: c.target || c.kind, sky: c.color, style: c.style, clear: true }[c.op];
+    const ok = { add: c.kind, update: c.target, remove: c.target || c.kind, sky: c.color, style: c.style || c.brush, clear: true }[c.op];
     return ok ? [c] : [];
   });
 }
@@ -42,8 +73,12 @@ export function sanitizeOps(ops) {
 export function applyOps(scene, ops) {
   const s = structuredClone(scene);
   for (const o of ops) {
-    if (o.op === 'clear') Object.assign(s, blank(), { style: s.style, seq: s.seq });
-    else if (o.op === 'style') s.style = o.style;
+    if (o.op === 'clear') Object.assign(s, blank(), { seq: s.seq, style: s.style });
+    else if (o.op === 'style') {
+      s.style = o.brush ? 'custom' : o.style;
+      if (o.brush) s.brush = o.brush;
+      else delete s.brush;
+    }
     else if (o.op === 'sky') s.sky = [o.color, o.color2 || o.color];
     else if (o.op === 'remove') s.items = s.items.filter((i) => (o.target ? i.id !== o.target : i.kind !== o.kind));
     else if (o.op === 'update') {
@@ -64,10 +99,10 @@ export function applyOps(scene, ops) {
 }
 
 const WORDS = [
-  ['cypress', /柏树|松树/], ['star', /星星|星空|繁星|群星/], ['sun', /太阳|夕阳|落日|朝阳/], ['moon', /月亮|明月|弯月|圆月/], ['cloud', /白云|云朵|乌云|云彩/],
-  ['bird', /小鸟|飞鸟|海鸥|大雁|鸟儿|一群鸟/], ['balloon', /热气球/], ['mountain', /大山|雪山|高山|群山|山峰|远山|一座山/], ['sea', /大海|海面|海洋/], ['river', /小河|河流|溪流/],
-  ['field', /麦田|田野|草地|草原|花田/], ['tree', /大树|小树|一棵树|树林|森林/], ['flower', /鲜花|花朵|小花|野花|花海|向日葵/], ['house', /房子|小屋|村庄|木屋/],
-  ['windmill', /风车/], ['lighthouse', /灯塔/], ['boat', /小船|帆船|渔船/], ['bridge', /小桥|石桥|木桥/], ['person', /女孩|男孩|一个人|旅人|少女/], ['whale', /鲸鱼|鲸/],
+  ['cypress', /柏树|松树/], ['star', /星星|星空|繁星|群星/], ['sun', /太阳(?!花|能|镜|伞|系)|夕阳|落日|朝阳/], ['moon', /月亮|明月|弯月|圆月/], ['cloud', /白云|云朵|乌云|云彩/],
+  ['bird', /小鸟|飞鸟|海鸥|大雁|鸟儿|一群鸟/], ['balloon', /热气球/], ['mountain', /大山|雪山|高山|群山|山峰|远山|一座山/], ['sea', /大海(?![龟豚狮豹星螺马鸥])|海面|海洋(?!馆)/], ['river', /小河(?![马豚狸])|河流|溪流/],
+  ['field', /麦田|田野|草地|草原|花田/], ['tree', /[大小]树(?![懒袋])|一棵树|树林|森林/], ['flower', /鲜花|花朵|小花|野花|花海|向日葵/], ['house', /房子|小屋|村庄|木屋/],
+  ['windmill', /风车/], ['lighthouse', /灯塔/], ['boat', /小船|帆船|渔船/], ['bridge', /小桥|石桥|木桥/], ['person', /女孩|男孩|一个人(?![鱼偶形参])|旅人|少女/], ['whale', /鲸鱼|鲸/],
 ];
 const COLORS = { 红: '#d63a34', 橙: '#f0882e', 金: '#f2b632', 黄: '#f2cf3a', 绿: '#3f8f4f', 青: '#2f9a9a', 蓝: '#2f62b8', 紫: '#6f45a8', 粉: '#ee9ab4', 白: '#f6f3ec', 黑: '#23222e' };
 
@@ -75,10 +110,12 @@ const COLORS = { 红: '#d63a34', 橙: '#f0882e', 金: '#f2b632', 黄: '#f2cf3a',
 export function quickOps(text, items = []) {
   const ops = [];
   if (/重新开始|清空|擦掉重来/.test(text)) ops.push({ op: 'clear' });
-  if (/梵高/.test(text)) ops.push({ op: 'style', style: 'vangogh' });
-  if (/莫奈|印象派/.test(text)) ops.push({ op: 'style', style: 'monet' });
-  if (/点彩|修拉/.test(text)) ops.push({ op: 'style', style: 'seurat' });
-  if (/水墨/.test(text)) ops.push({ op: 'style', style: 'ink' });
+  // Only the style being asked for counts: not the one in 不要水墨 or in 把梵高换成….
+  const wanted = text.replace(/(?:不要|别用|不用|不是|不喜欢).*?(?=换|改|[，。,]|$)|(?:把|从)[^，。,]*?(?=换|改)/g, '');
+  if (/梵高/.test(wanted)) ops.push({ op: 'style', style: 'vangogh' });
+  if (/莫奈|(?<![后新的])印象派/.test(wanted)) ops.push({ op: 'style', style: 'monet' });
+  if (/点彩|修拉/.test(wanted)) ops.push({ op: 'style', style: 'seurat' });
+  if (/水墨/.test(wanted)) ops.push({ op: 'style', style: 'ink' });
   if (/夜晚|夜空|星空|深夜/.test(text)) ops.push({ op: 'sky', color: '#0d1b4c', color2: '#3f6fa8' });
   else if (/夕阳|黄昏|落日|傍晚/.test(text)) ops.push({ op: 'sky', color: '#5b3a86', color2: '#ff9a4a' });
   const sky = text.match(/天空.{0,4}([红橙金黄绿青蓝紫粉白黑])/);
@@ -111,6 +148,14 @@ export function quickOps(text, items = []) {
     }
   }
   return sanitizeOps(ops);
+}
+
+/** Things the keyword reading heard but has no picture for. It stays silent when unsure. */
+export function quickMissing(text) {
+  return sanitizeNames([...text.matchAll(/[一两三几][只头匹辆架台座幅]([^，。,！!；;、和]+)/g)].flatMap(([, phrase]) => {
+    const noun = phrase.split('的').at(-1).split(/[在从正]/)[0];
+    return noun.length < 2 || noun.length > 6 || /[画山河海树桥船花云鸟屋边]$/.test(noun) || WORDS.some(([, re]) => re.test(phrase)) ? [] : [noun];
+  }));
 }
 
 // Region codes steer brush direction: 0 sky, 1 mountain, 2 water, 3 land, 4 upright object, 5 light source.

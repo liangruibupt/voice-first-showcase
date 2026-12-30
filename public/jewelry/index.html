@@ -19,6 +19,8 @@
   #price b { display: block; font: 400 clamp(46px, 5.4vw, 78px)/1 var(--serif); font-variant-numeric: tabular-nums; }
   #price s { opacity: .65; font-size: 17px; }
   #price .hid { font-size: 18px; opacity: .8; }
+  #sold { left: 40px; top: 176px; padding: 8px 20px; border-radius: 24px; background: #fff; color: var(--wine); font-size: 20px; font-weight: 600; }
+  #sold[hidden] { display: none; }
   #price.on b { animation: rise .7s cubic-bezier(.16, 1, .3, 1); }
   @keyframes rise { from { transform: translateY(40%); opacity: 0; } }
   #order { right: 40px; bottom: 112px; min-height: 56px; padding: 0 30px; border: 0; border-radius: 30px; background: #fff; color: var(--text); font-size: 18px; font-weight: 600; visibility: hidden; opacity: 0; transform: translateY(14px); transition: opacity .4s, transform .5s cubic-bezier(.16, 1, .3, 1), visibility .4s; }
@@ -32,15 +34,30 @@
   #note { left: 0; top: 0; width: 250px; pointer-events: none; text-shadow: 0 1px 14px rgba(0, 0, 0, .55); }
   #note b { display: block; font: 400 34px/1.25 var(--serif); } #note span { font-size: 16px; }
   #note, #leader { transition: opacity .35s; opacity: 0; } #note.on, #leader.on { opacity: 1; }
-  aside { background: var(--paper); color: var(--text); padding: 26px 26px 20px; display: flex; flex-direction: column; gap: 26px; min-height: 0; overflow: auto; }
+  aside { background: var(--paper); color: var(--text); padding: 22px 26px 18px; display: flex; flex-direction: column; gap: 20px; min-height: 0; overflow: auto; }
   aside h2 { font-size: 15px; margin: 0 0 10px; color: var(--soft); font-weight: 600; }
-  #alert { border-radius: 10px; padding: 16px 18px; background: #e6eee6; min-height: 124px; }
+  #alert { border-radius: 10px; padding: 14px 18px; background: #e6eee6; min-height: 130px; }
   #alert strong { display: block; font-size: 20px; line-height: 1.4; }
   #alert p { margin: 6px 0 0; line-height: 1.6; } #alert small { font-size: 14px; color: var(--soft); }
   #alert.bad { background: var(--wine); color: #fff; animation: nudge .4s; } #alert.bad small { color: #ffd9d2; }
   @keyframes nudge { 25% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
-  #facts { list-style: none; margin: 0; padding: 0; }
-  #facts li { display: flex; gap: 12px; align-items: center; min-height: 40px; font-size: 17px; border-top: 1px solid var(--rule); }
+  #alert[hidden], #notice[hidden] { display: none; }
+  #notice { border-radius: 10px; padding: 14px 18px; min-height: 130px; background: #fbe3cf; animation: rise .35s cubic-bezier(.16, 1, .3, 1); }
+  #notice + #alert:not([hidden]) { margin-top: 10px; } #notice[hidden] + #alert { margin-top: 0; }
+  #notice strong { display: block; font-size: 20px; line-height: 1.4; overflow-wrap: anywhere; } #notice p { margin: 2px 0 0; line-height: 1.5; }
+  #notice div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } #notice div:empty { display: none; }
+  #notice button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: var(--wine); color: #fff; font-size: 15px; font-weight: 600; }
+  .shelf header { display: flex; justify-content: space-between; align-items: baseline; } .shelf header span { font-size: 14px; color: var(--soft); } .shelf header .held { color: var(--wine); font-weight: 600; }
+  #shelf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #shelf button { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 8px; align-items: center; width: 100%; min-height: 58px; padding: 6px; border: 0; border-radius: 10px; background: #fff; color: inherit; text-align: left; box-shadow: inset 0 0 0 1px var(--rule); transition: background .25s, box-shadow .25s; }
+  #shelf button:hover { background: #fdf6f1; } #shelf canvas { width: 46px; height: 46px; border-radius: 7px; display: block; }
+  #shelf button { position: relative; } #shelf button::before { content: attr(data-n); position: absolute; left: 6px; top: 6px; min-width: 15px; border-radius: 7px 0 5px; font-size: 11px; line-height: 15px; text-align: center; color: #fff; background: rgba(43, 29, 34, .85); }
+  #shelf b { display: block; font-size: 15px; line-height: 1.3; white-space: nowrap; } #shelf small { display: block; font-size: 13px; line-height: 1.4; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #shelf .now { background: #fbeae6; box-shadow: inset 0 0 0 2px var(--wine); } #shelf .maybe { background: #fbe3cf; box-shadow: inset 0 0 0 2px #c4702f; }
+  #shelf .sold canvas { filter: grayscale(1); opacity: .45; } #shelf .sold b { color: var(--soft); text-decoration: line-through; } #shelf .sold small { color: var(--wine); }
+  aside :focus-visible { outline-color: var(--wine); }
+  #facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
+  #facts li { display: flex; gap: 8px; align-items: center; min-height: 38px; font-size: 15px; white-space: nowrap; border-top: 1px solid var(--rule); }
   #facts svg { flex: none; width: 20px; height: 20px; } #facts path { fill: none; stroke: #2f7a4f; stroke-width: 2.6; stroke-dasharray: 22; stroke-dashoffset: 22; transition: stroke-dashoffset .4s; }
   #facts circle { fill: none; stroke: #b9a9a4; stroke-width: 1.4; }
   #facts .said { color: var(--soft); } #facts .said path { stroke-dashoffset: 0; } #facts .said circle { stroke: transparent; }
@@ -54,8 +71,11 @@
   .hud { left: calc((100vw - 372px) / 2); width: min(760px, calc(100vw - 372px - 48px)); }
   @media (max-width: 900px) {
     body { display: block; overflow: auto; height: auto; }
-    .stage { height: 78vh; } aside { padding-bottom: 110px; }
-    .title { left: 20px; top: 18px; } #price { left: 20px; bottom: 24px; } #order { right: 16px; bottom: 26px; padding: 0 20px; font-size: 16px; }
+    .stage { height: 46vh; min-height: 370px; } aside { padding: 14px 16px 110px; gap: 14px; overflow: visible; } aside h2 { margin-bottom: 6px; }
+    .coach:has(#notice:not([hidden])) { position: fixed; z-index: 40; left: 10px; right: 10px; bottom: 84px; } .coach:has(#notice:not([hidden])) h2 { display: none; }
+    #notice, #notice + #alert.bad { min-height: 0; box-shadow: 0 6px 30px rgba(43, 29, 34, .28); }
+    .shelf { order: -1; } #shelf button { min-height: 54px; }
+    .title { left: 20px; top: 18px; } #sold { left: 20px; top: 112px; font-size: 17px; padding: 6px 16px; } #price { left: 20px; bottom: 24px; } #order { right: 16px; bottom: 26px; padding: 0 20px; font-size: 16px; }
     .hud { left: 50%; width: calc(100vw - 20px); } #note { width: 168px; } #note b { font-size: 25px; } #note span { font-size: 14px; }
   }
 </style>
@@ -66,13 +86,15 @@
   <canvas id="scene" aria-label="当前讲解的珠宝"></canvas>
   <svg id="leader" aria-hidden="true"><path/><circle r="4"/></svg>
   <div class="title"><h1 id="name"></h1><p id="type"></p></div>
+  <strong id="sold" hidden>已售罄</strong>
   <div id="note"><b></b><span></span></div>
   <p id="price"></p>
   <button id="order"></button>
   <div id="count" aria-hidden="true"></div>
 </main>
 <aside aria-label="主播提示">
-  <section><h2>只给主播看</h2><div id="alert" role="status"></div></section>
+  <section class="coach"><h2>只给主播看</h2><div id="notice" role="status" hidden></div><div id="alert" role="status"></div></section>
+  <section class="shelf"><header><h2>货架</h2><span id="tip"></span></header><ol id="shelf"></ol></section>
   <section><h2>这件的卖点</h2><ul id="facts"></ul></section>
   <section class="log"><header><h2>切片清单</h2><button id="export" disabled>导出</button></header><ol id="clips"></ol></section>
 </aside>

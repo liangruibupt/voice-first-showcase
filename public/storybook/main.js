@@ -1,6 +1,6 @@
 import { mountHud } from '../shared/hud.js';
 import { OncePerUtterance } from '../shared/voice.js';
-import { cues, outcome } from './cues.js';
+import { CAST, cues, forget, headcount, idOf, learn, outcome } from './cues.js';
 import { Book } from './book.js';
 
 const book = new Book();
@@ -44,6 +44,85 @@ function follow(text, final) {
   book.write(told + text);
 }
 
+/** New characters: once a sentence is final, ask who else is in it and have them drawn while the story goes on. */
+let casting = Promise.resolve();
+const known = (id) => Object.hasOwn(CAST, id);
+const post = async (path, body) => {
+  const res = await fetch(`/api/storybook/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json()).error);
+  return res;
+};
+const complain = (message) => voice.dispatchEvent(new CustomEvent('fault', { detail: { message } }));
+
+async function draw(id, { name, look, kind }) {
+  const sheet = book.sketch(id, name);
+  try {
+    const res = await post('draw', { name, look, kind });
+    let done = false;
+    let buf = '';
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let r = await reader.read(); !r.done; r = await reader.read()) {
+      const rows = (buf + r.value).split('\n');
+      buf = rows.pop();
+      for (const shape of rows.map((row) => JSON.parse(row))) {
+        if (shape.done) done = true;
+        else {
+          sheet.glue(shape);
+          // The model's output arrives in bursts; the gluing should still be seen.
+          await new Promise((go) => setTimeout(go, 35));
+        }
+      }
+    }
+    if (!done) throw new Error('Drawing was cut short');
+    sheet.finish();
+  } catch (e) {
+    console.warn(name, e.message);
+    sheet.drop();
+    forget(id);
+    complain(`“${name}”没画出来，再说一次试试`);
+  }
+}
+
+/** `cued`: who the words already brought on; `was`: the scene before this sentence. */
+async function invite(text, { cued, was, pageNo }) {
+  const born = was.scene + 1;
+  const { cast, places } = await (await post('cast', { text })).json();
+  const ids = new Map();
+  for (const c of cast) {
+    const id = c.as ?? `new:${c.name}`;
+    ids.set(c.name, id);
+    if (c.gone && !known(id)) continue;
+    const fresh = !known(id);
+    learn(c.name, id, { kind: c.kind, h: c.h }, text);
+    if (fresh) draw(id, c);
+  }
+  // The story has moved on to another page: the words are learnt, but nobody walks in late.
+  if (book.pageNo !== pageNo) return;
+  const now = cues(text);
+  const end = new Map(outcome(now).map((c) => [c.id, c]));
+  // 大熊猫 first sounded like 大熊; send that bear away again.
+  for (const id of cued) {
+    if (now.some((c) => c.type === 'show' && c.id === id)) continue;
+    if (id in book.fx) book.weather[id] = was.weather[id];
+    else book.hide(id, born);
+  }
+  for (const c of cast) {
+    const id = ids.get(c.name);
+    // Cued words were acted on as they were spoken, and a newer sentence may have moved on since.
+    if (cued.has(id)) continue;
+    if (c.gone || end.get(id)?.type === 'hide') book.hide(id);
+    else book.show(id, end.get(id)?.n ?? headcount(text, text.indexOf(c.name)), born);
+  }
+  const who = (name) => ids.get(name) ?? idOf(text, name);
+  for (const p of places) {
+    const [a, b] = [who(p.who), who(p.what)];
+    if (!a || !b) continue;
+    // 躲起来 sends the rabbit off, but 躲在大树后面 says where it went.
+    if (p.rel === 'behind' && end.get(a)?.type === 'hide') book.show(a, 1, born);
+    book.place(a, p.rel, b);
+  }
+}
+
 const voice = await mountHud({
   placeholder: '讲个故事吧，从“从前”开始',
   demo: [
@@ -51,6 +130,7 @@ const voice = await mountHud({
     '森林里住着三只小兔子，还有一只狐狸。',
     '忽然天上飘来乌云，下雨了，大家赶紧跑回小屋。',
     '过了一会儿，雨停了，天边出现了一道彩虹。',
+    { text: '这时候，一只长颈鹿骑着一辆红色的自行车，从彩虹下面经过。', gap: 6000 },
     '到了晚上，月亮出来了，满天都是星星，萤火虫也来了，小动物们都睡着了。',
   ],
   demoOptions: { voice: 'zh-CN-XiaoxiaoNeural', gap: 1500 },
@@ -58,6 +138,13 @@ const voice = await mountHud({
 voice.on('partial', ({ text }) => follow(text));
 voice.on('final', ({ text }) => {
   follow(text, true);
+  if (voice.live && text.trim()) {
+    const at = { cued: new Set(cues(text).filter((c) => c.type === 'show').map((c) => c.id)), was: mark, pageNo: book.pageNo };
+    casting = casting.then(() => invite(text, at)).catch((e) => {
+      console.warn('cast', e.message);
+      complain('新角色暂时来不了，其他角色照常出场');
+    });
+  }
   heard = new Map();
   told = (told + text).slice(-400);
   once.reset();

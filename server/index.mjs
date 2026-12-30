@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { authHeaders, configured, synthesize } from './azure.mjs';
 import { bridge } from './transcribe.mjs';
-import { ask, section } from './eda.mjs';
+import { ask, manual, section } from './eda.mjs';
 import { planPainting } from './paint.mjs';
+import { drawCutout, planCast } from './storybook.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 5178);
@@ -80,10 +81,13 @@ const server = http.createServer(async (req, res) => {
         return res.end(pcm);
       }
       if (url.pathname === '/api/paint') return json(res, 200, await planPainting(body));
+      if (url.pathname === '/api/storybook/cast') return json(res, 200, await planCast(body));
+      if (url.pathname === '/api/storybook/draw') return await drawCutout(body, res);
       if (url.pathname === '/api/eda/ask') return await ask(body, res);
       return json(res, 404, { error: 'Not found' });
     }
     if (url.pathname === '/api/config') return json(res, 200, { live: configured() });
+    if (url.pathname === '/api/eda/manual') return json(res, 200, manual);
     if (url.pathname === '/api/eda/section') {
       const s = section(url.searchParams.get('id'));
       return s ? json(res, 200, s) : json(res, 404, { error: 'Not found' });

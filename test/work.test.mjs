@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { index, parseManual, section, tokens } from '../server/eda.mjs';
-import { Sentences, bestBlock, blocks, citations, command, isEcho, speakable } from '../public/eda/logic.js';
-import { audit, carats, compliance, countdown, goesLive, mentioned, parseNumber, prices } from '../public/jewelry/logic.js';
+import { contents, index, manual, parseManual, section, tokens } from '../server/eda.mjs';
+import { Sentences, bestBlock, blocks, chapterIn, citations, command, isEcho, isFiller, speakable } from '../public/eda/logic.js';
+import { audit, carats, compliance, countdown, goesLive, parseNumber, prices } from '../public/jewelry/logic.js';
+import { hear } from '../public/jewelry/stock.js';
 import { CATALOG } from '../public/jewelry/catalog.js';
 
-const ruby = CATALOG.find((p) => p.id === 'ruby');
+const piece = (id) => CATALOG.find((p) => p.id === id);
+const ruby = piece('ruby');
 
 test('manual: sections follow headings, but not comments inside code', () => {
   const pad = 'This sentence is long enough to be kept as a real manual section body.';
@@ -27,15 +29,42 @@ test('manual: search finds the command that owns the topic', () => {
 test('eda commands: only a whole utterance is a command', () => {
   assert.equal(command('停。').name, 'stop');
   assert.equal(command('好了，停一下！').name, 'stop');
-  assert.deepEqual(command('打开第二条'), { name: 'open', n: 2 });
+  assert.deepEqual(command('打开第二条'), { name: 'source', n: 2 });
   assert.equal(command('停止条件是什么？'), null);
   assert.equal(command('下一步怎么做'), null);
+  assert.equal(command('目录里的 LEF 文件怎么读'), null);
+  assert.equal(command('怎么打开 GUI'), null);
+});
+
+test('eda directory: the usual ways to ask for it need no model, and "第三个" is what is on screen', () => {
+  const chapters = manual.flatMap((g) => g.chapters);
+  for (const t of ['帮我列一下手册目录。', '回到手册目录', '目录', '手册里都有什么？']) assert.equal(command(t)?.name, 'toc', t);
+  assert.deepEqual(command('第三个', { kind: 'toc' }), { name: 'chapter', chapter: 3 });
+  assert.deepEqual(command('第三个', { kind: 'chapter', chapter: 20 }), { name: 'section', chapter: 20, n: 3 });
+  assert.deepEqual(command('第三个', { kind: 'source' }), { name: 'source', n: 3 });
+  assert.deepEqual(command('打开第二十张', { kind: 'source' }), { name: 'chapter', chapter: 20 });
+  assert.deepEqual(command('下一章', { kind: 'chapter', chapter: 20 }), { name: 'chapter', chapter: 21 });
+  assert.deepEqual(command('打开时钟树综合', { kind: 'toc' }, chapters), { name: 'chapter', chapter: 20 });
+  assert.equal(chapterIn('帮我翻到第二十张看看'), 20);
+  assert.equal(chapterIn('时钟树那一章'), undefined);
+});
+
+test('eda directory: every chapter once, options with their command, unknown modules kept', () => {
+  const chapters = manual.flatMap((g) => g.chapters);
+  assert.deepEqual(chapters.map((c) => c.n), chapters.map((_, i) => i + 1));
+  const ids = chapters.flatMap((c) => c.entries.flatMap((e) => e.ids));
+  assert.ok(ids.length === new Set(ids).size && ids.every((id) => section(id)));
+  const list = ['T', 'Run', 'Run: Options', 'Next'].map((heading, i) => ({ id: `new-${i}`, module: 'new', manual: 'T', heading }));
+  const [group] = contents(list);
+  assert.deepEqual(group.chapters[0].entries.map((e) => e.ids.length), [1, 2, 1]);
 });
 
 test('eda echo: the assistant does not answer itself, but can be interrupted', () => {
   const spoken = '可以用 global_placement 命令，并设置目标密度。';
   assert.ok(isEcho('并设置目标密度', spoken));
   assert.ok(!isEcho('那时钟树怎么做', spoken));
+  assert.ok(isEcho('时钟树综合', '看时钟树综合这一章。') && !isEcho('打开时钟树综合', '看时钟树综合这一章。'));
+  assert.ok(isFiller('嗯嗯，好的') && !isFiller('为什么'));
 });
 
 test('eda sentences: split across arbitrary chunks, code apart, citation kept', () => {
@@ -85,10 +114,45 @@ test('jewelry compliance: risky wording is caught, negations and ordinary words 
   assert.deepEqual(words('最后一件，最近刚到的第一款'), []);
 });
 
-test('jewelry hand-over: the last piece named wins; sapphire is not mistaken', () => {
-  assert.equal(mentioned('红宝石看完了，接下来是翡翠手镯', CATALOG).id, 'jade');
-  assert.equal(mentioned('最后是这条蓝宝石手链', CATALOG).id, 'sapphire');
-  assert.equal(mentioned('大家晚上好', CATALOG), null);
+/** What the page does with one sentence: a piece id, `!name` when it is not in stock, `a|b` when unclear, or '-'. */
+const heard = (text, current = 'ruby', options = {}) => {
+  const h = hear(text, CATALOG, { current: piece(current), seen: [current], ...options });
+  if (h.missing) return `!${h.missing.name}`;
+  return h.many?.map((p) => p.id).join('|') ?? h.item?.id ?? '-';
+};
+
+test('jewelry hand-over: the last piece named wins, by full name, short name or position', () => {
+  for (const [text, want, current, options] of [
+    ['红宝石看完了，接下来是翡翠手镯', 'jade'], ['最后是这条蓝宝石手链', 'sapphire'], ['那个红宝石的', 'ruby', 'jade'], ['祖母绿耳环再看一下', 'emerald'],
+    ['我们来看看春水', 'jade'], ['刚才那条项链', 'pearl', 'ruby', { seen: ['pearl', 'ruby'] }], ['好，我们来看下一款', 'jade', 'diamond'], ['回到第一款', 'ruby', 'pearl'],
+    ['下一款', 'jade', 'ruby', { inStock: (p) => p.id !== 'diamond' }], ['大家晚上好', '-'], ['最后一件，最近刚到的第一款', '-'],
+  ]) assert.equal(heard(text, current, options), want, text);
+});
+
+test('jewelry stock: a piece that is not listed is named, never swapped for a similar one', () => {
+  for (const [text, want] of [
+    ['来看这条翡翠吊坠', '!翡翠吊坠'], ['有朋友问黄金戒指', '!黄金戒指'], ['有没有珍珠耳环', '!珍珠耳环'], ['看看这个和田玉手镯', '!和田玉手镯'], ['接下来是这枚胸针', '!胸针'], ['看看这条贝壳项链', '!贝壳项链'],
+    ['有人问黄金戒指，我们先看翡翠手镯', 'jade'],
+  ]) assert.equal(heard(text), want, text);
+  assert.equal(hear('来看这条翡翠吊坠', CATALOG).missing.near.id, 'jade');
+  assert.notEqual(hear('来看这条翡翠吊坠', CATALOG, { inStock: (p) => p.id !== 'jade' }).missing.near?.id, 'jade');
+});
+
+test('jewelry stock: materials, comparisons, gifts and refusals are not offers', () => {
+  for (const text of ['比黄金还亮', '不像珍珠那么娇气', '送一个首饰盒', '买就送一条银手链', '跟黄金戒指一样耐戴', '戒托用的是18K白金', '你看这个钻石的火彩', '现在是黄金时间', '黄金戒指今天没有', '性价比很高', '上珍珠链接']) assert.equal(heard(text), '-', text);
+});
+
+test('jewelry stock: an unclear kind lists its candidates, and partials wait for the noun', () => {
+  assert.equal(heard('看看项链'), 'diamond|pearl');
+  assert.equal(heard('这条项链', 'pearl'), 'pearl');
+  assert.equal(heard('再看这条珍珠', 'ruby', { final: false }), '-');
+  assert.equal(heard('再看这条珍珠项链', 'ruby', { final: false }), 'pearl');
+});
+
+test('jewelry stock: a price said after an unlisted piece is not checked against the card', () => {
+  const claim = (t) => hear(t, CATALOG, { current: ruby }).claim;
+  assert.deepEqual(audit('来看黄金戒指，直播价八千元，还能保值', ruby, claim('来看黄金戒指，直播价八千元，还能保值')).alerts.map((a) => a.key), ['invest']);
+  assert.ok(audit('直播价12800元，接下来看黄金项链', ruby, claim('直播价12800元，接下来看黄金项链')).priced);
 });
 
 test('jewelry launch: the count runs 3-2-1 and only a real call opens the order', () => {

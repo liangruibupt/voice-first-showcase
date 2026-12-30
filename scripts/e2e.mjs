@@ -19,7 +19,11 @@ const DEMOS = {
     shot: { when: () => __demo.book.night && __demo.book.weather.firefly, delay: 2600 },
     check: () => {
       const n = (id) => __demo.book.items.filter((i) => i.id === id && !i.leaving).length;
+      const rider = __demo.book.items.find((i) => i.id === 'new:长颈鹿' && !i.leaving);
+      const drawn = (id) => n(id) === 1 && __demo.book.tops.has(id);
       return [
+        ['a giraffe and a bicycle were drawn on the spot', drawn('new:长颈鹿') && drawn('new:自行车')],
+        ['the giraffe rides the bicycle', rider?.host?.rel === 'ride' && rider.host.item.id === 'new:自行车'],
         ['three rabbits and a fox are on the page', n('rabbit') === 3 && n('fox') === 1],
         ['the rain stopped and a rainbow came out', !__demo.book.weather.rain && n('rainbow') === 1],
         ['night fell with moon, stars and fireflies', __demo.book.night && n('moon') === 1 && n('star') > 3 && __demo.book.weather.firefly],
@@ -44,6 +48,8 @@ const DEMOS = {
         [`all ${s.asked} questions were answered`, s.asked >= 2 && s.answered === s.asked],
         ['answers were read aloud', s.spoken > 2],
         [`spoken commands worked (${s.commands})`, s.commands.length > 0],
+        ['the directory was opened, then a chapter chosen by topic', s.commands.indexOf('toc') >= 0 && s.commands.indexOf('chapter') > s.commands.indexOf('toc')],
+        [`intent understood after ${s.intentMs} ms`, s.intentMs.length > 0 && Math.max(...s.intentMs) < 6000],
         [`first voice after ${s.firstVoiceMs} ms`, s.firstVoiceMs.length > 0 && Math.max(...s.firstVoiceMs) < 12_000],
       ];
     },
@@ -56,6 +62,8 @@ const DEMOS = {
         ['"升值" was flagged', d.alerts.some((a) => a.key === 'invest')],
         ['the wrong price was caught', d.alerts.some((a) => a.kind === 'price')],
         ['the corrected price and the 3-2-1 launch went through', d.desk.ruby.priced && d.desk.ruby.live],
+        ['the shelf lists every piece and marks the one on the card', document.querySelectorAll('#shelf button').length === 6 && document.querySelector('#shelf .now b').textContent === '蓝宝石手链'],
+        [`a piece not in stock was reported and the card stayed (${JSON.stringify(d.missed)})`, d.missed.length === 1 && d.missed[0].name === '黄金戒指' && d.missed[0].card === 'jade'],
         ['all six pieces came on in order', d.clips.map((c) => c.product).filter((p, i, a) => p !== a[i - 1]).join() === '绛雪,星落,春水,潮汐,雨林,夜航'],
       ];
     },

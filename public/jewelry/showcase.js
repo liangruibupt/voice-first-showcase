@@ -80,6 +80,36 @@ export class Showcase {
     // Compile every piece up front; otherwise the first mention of each one would stutter.
     r.compile(this.scene, this.camera);
     for (const p of Object.values(this.pieces)) p.holder.visible = false;
+    this.stills = this.#photograph(160);
+  }
+
+  /** One small still of each piece for the host's list, as canvases keyed by id. */
+  #photograph(size) {
+    const { renderer: r, camera, scene } = this;
+    const { deep, lit } = this.silk.material.uniforms;
+    const at = r.toneMappingExposure;
+    r.toneMappingExposure = 1.9; // no bloom here, so light it more
+    r.setPixelRatio(1);
+    r.setSize(size, size, false);
+    camera.position.set(0, 1.8, 6);
+    camera.lookAt(0, 0, 0);
+    const out = {};
+    for (const [id, p] of Object.entries(this.pieces)) {
+      p.holder.visible = true;
+      p.holder.rotation.set(p.tilt || 0, p.sway ? 0.15 : 0.5, 0);
+      p.holder.scale.setScalar(p.scale);
+      deep.value.copy(p.tint[0]);
+      lit.value.copy(p.tint[1]);
+      r.render(scene, camera);
+      const c = (out[id] = document.createElement('canvas'));
+      c.width = c.height = size;
+      c.getContext('2d').drawImage(this.canvas, 0, 0);
+      p.holder.visible = false;
+    }
+    deep.value.copy(this.pieces[Object.keys(out)[0]].tint[0]);
+    lit.value.copy(this.pieces[Object.keys(out)[0]].tint[1]);
+    r.toneMappingExposure = at;
+    return out;
   }
 
   #sparkles() {
