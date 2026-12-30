@@ -1,9 +1,13 @@
 import * as THREE from 'three';
-import { blankCard, cutout, cutoutOf } from './art.js';
+import { blankCard, cutout, cutoutOf, hasArt } from './art.js';
 import { CAST } from './cues.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
-const HEIGHT = { mountain: 4.6, castle: 4.2, rainbow: 7.4, tree: 2.9, house: 2.5, flower: 1.25, mushroom: 1.15, boat: 2.2, rabbit: 1.7, fox: 1.75, bear: 2.15, girl: 1.9, cat: 1.5, dragon: 2.4, whale: 2.5, turtle: 1.3, sun: 1.7, moon: 1.6, star: 0.62, cloud: 1.7, bird: 1, balloon: 1.9 };
+const HEIGHT = { mountain: 4.6, castle: 4.2, rainbow: 7.4, tree: 2.9, house: 2.5, flower: 1.25, mushroom: 1.15, boat: 2.2, rabbit: 1.7, fox: 1.75, bear: 2.15, girl: 1.9, cat: 1.5, dragon: 2.4, whale: 2.5, turtle: 1.3, sun: 1.7, moon: 1.6, star: 0.62, cloud: 1.7, bird: 1, balloon: 1.9, horse: 2.6, dog: 1.65, frog: 1.45, hedgehog: 1.3, duck: 1.45, pig: 1.7, elephant: 2.7, boy: 1.9, astronaut: 2.05, train: 2.9, pond: 4.3, plane: 2.5 };
+// Where a rider sits when the middle of the drawing is not the back: sideways and up, as shares of the mount.
+const SADDLE = { horse: [-0.2, 0.42], elephant: [0, 0.85] };
+// Too large to share one picture with a rider, or gone as soon as the light changes.
+const NO_SEAT = new Set(['tree', 'house', 'pond', 'sun', 'moon', 'star']);
 const ROWS = {
   back: { z: -2.5, xs: [-2.7, 2.7, 0, -4.4, 4.4] },
   mid: { z: -1.1, xs: [-4.5, 4.4, -3.1, 3, -1.7, 1.6, -5, 4.9, 0.2] },
@@ -29,7 +33,13 @@ export class Book {
     this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 80);
     this.items = [];
     this.textures = new Map();
-    this.tops = new Map();
+    this.tops = new Map([['pond', 0.01], ['plane', 0.6]]);
+    /** A rider and its mount drawn as one picture: id → { parts: [rider, mount], kind, h }. */
+    this.poses = new Map();
+    /** What each live drawing was made of, so that the same figure can be drawn again in another pose. */
+    this.colours = new Map();
+    /** Called for a figure nobody has drawn yet; must call `sketch` before it returns. */
+    this.onblank = () => {};
     this.pageNo = 0;
     this.weather = {};
     this.night = false;
@@ -185,8 +195,24 @@ export class Book {
     this.pageMap.needsUpdate = true;
   }
 
+  #spec(id) {
+    return this.poses.get(id) ?? CAST[id];
+  }
+
+  /** Everyone on stage who is this figure, alone or in a picture with its mount or rider. */
+  #on(id) {
+    return this.items.filter((i) => !i.leaving && (i.id === id || this.poses.get(i.id)?.parts.includes(id)));
+  }
+
+  ready(id) {
+    return hasArt(id) || this.colours.has(id);
+  }
+
   #texture(id) {
-    if (!this.textures.has(id)) this.textures.set(id, this.#map(cutout(id)));
+    if (!this.textures.has(id)) {
+      if (hasArt(id)) this.textures.set(id, this.#map(cutout(id)));
+      else this.onblank(id);
+    }
     return this.textures.get(id);
   }
 
@@ -210,28 +236,76 @@ export class Book {
         blank.needsUpdate = true;
       },
       finish: () => {
-        const { canvas, top } = cutoutOf(shapes, CAST[id].kind === 'sky');
+        const { canvas, top } = cutoutOf(shapes, this.#spec(id)?.kind === 'sky');
         this.textures.set(id, this.#map(canvas));
         this.tops.set(id, top);
+        this.colours.set(id, [...new Set(shapes.map((s) => s.c).filter(Boolean))].slice(0, 6));
         for (const i of this.items) if (i.id === id) i.reveal = 0;
         setTimeout(() => blank.dispose(), 2000);
       },
       drop: () => {
-        this.hide(id);
         this.textures.delete(id);
+        const pose = this.poses.get(id);
+        if (!pose) this.hide(id);
+        else for (const i of this.#on(id)) {
+          this.#part(i);
+          this.place(pose.parts[0], 'ride', pose.parts[1]);
+        }
         setTimeout(() => blank.dispose(), 2000);
       },
     };
   }
 
+  /** The id under which these two can share one picture, or null when they have to stay separate figures. */
+  pose(who, what) {
+    const [rider, mount] = [CAST[who], CAST[what]];
+    const seats = ['sky', 'mid', 'actor'];
+    if (who === what || NO_SEAT.has(what) || !seats.includes(rider?.kind) || !seats.includes(mount?.kind)) return null;
+    const id = `pose:${who}>${what}`;
+    const taken = (part) => this.#on(part).some((i) => i.id !== id && this.poses.get(i.id)?.parts.some((p, k) => p === part && (part === what || k)));
+    if (this.#on(who).length > 1 || this.#on(what).length > 1 || taken(who) || taken(what)) return null;
+    const tall = (part) => HEIGHT[part] ?? CAST[part].h;
+    if (!this.poses.has(id)) this.poses.set(id, {
+      parts: [who, what],
+      kind: mount.kind === 'sky' ? 'sky' : 'actor',
+      h: Math.min(4.2, Math.max(tall(who), tall(what) * 0.85 + tall(who) * 0.45)),
+    });
+    return id;
+  }
+
+  /** True while two separate figures sit one on the other. */
+  rides(who, what) {
+    return this.#on(who).some((i) => i.id === who && i.host?.rel === 'ride' && i.host.item.id === what);
+  }
+
+  /** Swaps two figures for the picture that shows them together. */
+  unite(id, born) {
+    if (this.#on(id).length) return;
+    const [who, what] = this.poses.get(id).parts;
+    for (const i of this.#on(who)) if (this.poses.has(i.id)) this.#part(i);
+    const pair = [...this.#on(what), ...this.#on(who)];
+    for (const i of pair) i.leaving = true;
+    this.#pop(id, this.poses.get(id).kind, 0, born, true, pair[0]?.x);
+  }
+
+  /** Takes such a picture apart again; returns the rider. */
+  #part(i) {
+    i.leaving = true;
+    const [who, what] = this.poses.get(i.id).parts.map((id) => CAST[id] && [id, CAST[id].kind]);
+    if (what) this.#pop(...what, 0, i.born, true, i.x);
+    return who && this.#pop(...who, 0, i.born, true, i.x + (i.x > 2 ? -1.5 : 1.5));
+  }
+
   /** Puts one character on, or behind, another; `down` puts it back on its own spot. */
   place(who, rel, what) {
     if (who === what) return;
-    const on = (id) => this.items.filter((i) => i.id === id && !i.leaving);
-    if (rel === 'down') return on(who).forEach((i) => this.#seat(i));
-    const hosts = on(what);
+    const leads = (i) => this.poses.get(i.id)?.parts[0] === who;
+    if (rel === 'down') return this.#on(who).forEach((i) => (leads(i) ? this.#part(i) : this.#seat(i)));
+    const together = (i) => this.poses.get(i.id)?.parts.includes(who);
+    const hosts = this.#on(what).filter((i) => !together(i));
     if (!hosts.length) return;
-    on(who).forEach((i, k) => {
+    const movers = this.#on(who).map((i) => (leads(i) && rel !== 'behind' ? this.#part(i) : i)).filter(Boolean);
+    movers.forEach((i, k) => {
       const item = hosts[k % hosts.length];
       // The newest sentence wins: whatever the host itself sits on must not lead back to its rider.
       for (let h = item; h; h = h.host?.item) if (h.host?.item === i) this.#seat(h);
@@ -265,14 +339,30 @@ export class Book {
       this.weather.rain = false;
     }
     if (id === 'rainbow') this.weather.rain = false;
-    const have = this.items.filter((i) => i.id === id && !i.leaving).length;
+    const have = this.#on(id).length;
     for (let k = have; k < n; k++) this.#pop(id, kind, (k - have) * 0.14, born, !k);
   }
 
-  #pop(id, kind, delay, born, first) {
+  /** A pond is folded where the reeds meet the water: they stand up, the water lies on the page and follows its curve. */
+  #pond(h, x) {
+    const w = h * 1.09;
+    const geo = new THREE.PlaneGeometry(w, 1, 40, 2);
+    const { position: p, uv } = geo.attributes;
+    const fold = 220 / 560;
+    for (let i = 0; i < p.count; i++) {
+      const row = Math.floor(i / 41);
+      p.setY(i, this.#rise(x + p.getX(i)) - this.#rise(x) + 0.015 + (row ? 0 : w * (1 - fold)));
+      p.setZ(i, row === 2 ? h * 0.21 : h * -0.21);
+      uv.setY(i, [1, fold, 0][row]);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  #pop(id, kind, delay, born, first, at) {
     const row = ROWS[kind];
-    const spots = id === 'house' ? [0.15, -3.8, ...row.xs] : row.xs;
-    const free = spots.filter((x) => !this.items.some((i) => i.kind === kind && !i.leaving && Math.abs(i.x - x) < 0.6));
+    const spots = id === 'house' ? [0.15, -3.8, ...row.xs] : id === 'pond' ? [0.4, -2.8, 2.8] : row.xs;
+    const free = [...(at === undefined ? [] : [at]), ...spots].filter((x) => !this.items.some((i) => i.kind === kind && !i.leaving && Math.abs(i.x - x) < 0.6));
     if (!free.length) {
       // A full row still makes room for a new face: whoever has been there longest leaves.
       const oldest = first && this.items.filter((i) => i.kind === kind && !i.leaving && i.born < born).sort((a, b) => a.born - b.born)[0];
@@ -280,15 +370,15 @@ export class Book {
       oldest.leaving = true;
       free.push(oldest.x);
     }
-    const h = HEIGHT[id] ?? CAST[id].h;
+    const h = HEIGHT[id] ?? this.#spec(id).h;
     const x = id === 'rainbow' ? 0.3 : free[0] + rnd(-0.12, 0.12);
-    const geo = new THREE.PlaneGeometry(h * 1.09, h * 1.09).translate(0, kind === 'sky' ? 0 : h * 0.5, 0);
+    const geo = id === 'pond' ? this.#pond(h, x) : new THREE.PlaneGeometry(h * 1.09, h * 1.09).translate(0, kind === 'sky' ? 0 : h * 0.5, 0);
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: this.#texture(id), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.95 }));
     mesh.castShadow = mesh.receiveShadow = true;
     const pivot = new THREE.Group();
     pivot.add(mesh);
     const small = id === 'flower' || id === 'mushroom';
-    const z = (id === 'rainbow' ? -3.1 : row.z) + (small ? 1.1 : id === 'house' ? 0.3 : 0) + rnd(-0.14, 0.14);
+    const z = (id === 'rainbow' ? -3.1 : row.z) + (small || id === 'pond' ? 1.1 : id === 'house' ? 0.3 : kind === 'actor' && h < 1.75 ? 0.3 : 0) + rnd(-0.14, 0.14);
     const y = kind === 'sky' ? (id === 'star' ? rnd(3.9, 5.1) : id === 'bird' ? rnd(3.1, 3.7) : rnd(3.9, 4.4)) : this.#rise(x) + 0.01;
     pivot.position.set(x, y, z);
     if (kind === 'sky') {
@@ -296,7 +386,12 @@ export class Book {
       pivot.add(string);
     }
     this.scene.add(pivot);
-    this.items.push({ id, kind, x, y, z, h, pivot, mesh, open: 0, vel: 0, delay, seed: rnd(0, 9), born });
+    const item = { id, kind, x, y, z, h, pivot, mesh, open: 0, vel: 0, delay, seed: rnd(0, 9), born };
+    this.items.push(item);
+    // Flowers grow on the near bank, not in the water.
+    const ponds = this.items.filter((i) => i.id === 'pond' && !i.leaving);
+    for (const i of this.items) if ((i.id === 'flower' || i.id === 'mushroom') && ponds.some((p) => Math.abs(p.x - i.x) < 2.3)) i.z = 1.25;
+    return item;
   }
 
   /** Speech recognition may revise "bears" into "rabbits"; put back what the revision no longer mentions. */
@@ -320,12 +415,13 @@ export class Book {
   }
 
   nudge(id) {
-    this.items.filter((i) => i.id === id && !i.leaving).forEach((i) => (i.vel += 2));
+    this.#on(id).forEach((i) => (i.vel += 2));
   }
 
+  /** Whoever leaves while riding rides off, so a shared picture goes as a whole. */
   hide(id, born) {
     if (id in this.weather) this.weather[id] = false;
-    this.items.filter((i) => i.id === id && (born === undefined || i.born === born)).forEach((i) => (i.leaving = true));
+    this.#on(id).filter((i) => born === undefined || i.born === born).forEach((i) => (i.leaving = true));
   }
 
   turn() {
@@ -433,8 +529,9 @@ export class Book {
       } else {
         // A rider sits just behind its mount, so that the mount hides its legs, and leans with it.
         const lean = item.mesh.rotation.z + item.pivot.rotation.z;
-        const up = foot + tall(item) * (rel === 'ride' ? 0.42 : 0.97);
-        at.x += side * 0.5 * Math.cos(lean) - up * Math.sin(lean);
+        const [aside, high] = SADDLE[item.id] ?? [0, 0.42];
+        const up = foot + tall(item) * (rel === 'ride' ? high : 0.97);
+        at.x += (rel === 'ride' ? aside * item.h : 0) + side * 0.5 * Math.cos(lean) - up * Math.sin(lean);
         at.y += up * Math.cos(lean) + side * 0.5 * Math.sin(lean);
         at.z += rel === 'ride' ? -0.08 : 0.04;
         i.mesh.rotation.z = lean;
@@ -469,7 +566,8 @@ export class Book {
         pivot.rotation.y = Math.sin(t * 0.6) * 0.22;
         pivot.position.x = i.x + (i.id === 'star' || i.id === 'sun' || i.id === 'moon' ? 0 : Math.sin(t * 0.3) * 0.5);
         pivot.position.z = i.z;
-      } else {
+      } else if (i.id === 'pond') pivot.scale.setScalar(Math.max(0.01, i.open));
+      else {
         pivot.position.set(i.x, i.y, i.z);
         pivot.rotation.x = (i.open - 1) * Math.PI * 0.49;
         pivot.rotation.z = Math.sin(t * 2.6) * gust * 0.05;

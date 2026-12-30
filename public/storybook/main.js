@@ -2,6 +2,7 @@ import { mountHud } from '../shared/hud.js';
 import { OncePerUtterance } from '../shared/voice.js';
 import { CAST, cues, forget, headcount, idOf, learn, outcome } from './cues.js';
 import { Book } from './book.js';
+import { LOOKS } from './looks.js';
 
 const book = new Book();
 const once = new OncePerUtterance();
@@ -54,10 +55,15 @@ const post = async (path, body) => {
 };
 const complain = (message) => voice.dispatchEvent(new CustomEvent('fault', { detail: { message } }));
 
-async function draw(id, { name, look, kind }) {
-  const sheet = book.sketch(id, name);
+/** What to draw for each figure without a ready-made cut-out: id → { label, order }. */
+const roster = new Map();
+
+/** Resolves to whether the drawing was finished. */
+async function draw(id) {
+  const { label, order } = roster.get(id);
+  const sheet = book.sketch(id, label);
   try {
-    const res = await post('draw', { name, look, kind });
+    const res = await post('draw', order);
     let done = false;
     let buf = '';
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -75,12 +81,39 @@ async function draw(id, { name, look, kind }) {
     }
     if (!done) throw new Error('Drawing was cut short');
     sheet.finish();
+    return true;
   } catch (e) {
-    console.warn(name, e.message);
+    console.warn(label, e.message);
     sheet.drop();
-    forget(id);
-    complain(`“${name}”没画出来，再说一次试试`);
+    return false;
   }
+}
+
+// Drawing starts when a figure first steps on stage: whoever only ever appears riding is never drawn alone.
+book.onblank = async (id) => {
+  if (await draw(id) || book.poses.has(id)) return;
+  forget(id);
+  complain(`“${roster.get(id).label}”没画出来，再说一次试试`);
+};
+
+/** Colours and clothes, so that a figure looks the same alone and in a picture with others. */
+const looks = (id) => LOOKS[id] ?? [roster.get(id)?.order.look, book.colours.has(id) && `colours ${book.colours.get(id).join(' ')}`].filter(Boolean).join(', ');
+
+/** Riding only looks right as one picture. While it is drawn, figures that exist already sit on each other as they are. */
+async function ride(a, b, { who, what }, text, born) {
+  const together = () => {
+    book.show(a, 1, born);
+    book.show(b, 1, born);
+    book.place(a, 'ride', b);
+  };
+  const id = book.pose(a, b);
+  if (!id) return together();
+  if (book.ready(id)) return book.unite(id, born);
+  const verb = text.includes('骑') ? '骑' : '坐';
+  roster.set(id, { label: `${who}${verb}${what}`, order: { name: who, look: looks(a), kind: book.poses.get(id).kind, ride: { verb, name: what, look: looks(b) } } });
+  if (!book.ready(a) || !book.ready(b)) return book.unite(id, born);
+  together();
+  if (!book.textures.has(id) && await draw(id) && book.rides(a, b)) book.unite(id, born);
 }
 
 /** `cued`: who the words already brought on; `was`: the scene before this sentence. */
@@ -94,7 +127,7 @@ async function invite(text, { cued, was, pageNo }) {
     if (c.gone && !known(id)) continue;
     const fresh = !known(id);
     learn(c.name, id, { kind: c.kind, h: c.h }, text);
-    if (fresh) draw(id, c);
+    if (fresh) roster.set(id, { label: c.name, order: { name: c.name, look: c.look, kind: c.kind } });
   }
   // The story has moved on to another page: the words are learnt, but nobody walks in late.
   if (book.pageNo !== pageNo) return;
@@ -106,15 +139,24 @@ async function invite(text, { cued, was, pageNo }) {
     if (id in book.fx) book.weather[id] = was.weather[id];
     else book.hide(id, born);
   }
+  const who = (name) => ids.get(name) ?? idOf(text, name);
+  const off = (id) => end.get(id)?.type === 'hide' || cast.some((c) => c.gone && ids.get(c.name) === id);
+  const count = (id, name) => end.get(id)?.n ?? headcount(text, text.indexOf(name));
+  const rides = places.filter((p) => p.rel === 'ride').map((p) => ({ p, a: who(p.who), b: who(p.what) }));
+  const couples = rides.filter(({ p, a, b }) => a && b && !off(a) && !off(b) && count(a, p.who) === 1 && count(b, p.what) === 1
+    && rides.every((o) => o.p === p || ![o.a, o.b].some((id) => id === a || id === b)));
+  const coupled = new Set(couples.flatMap(({ a, b }) => [a, b]));
   for (const c of cast) {
     const id = ids.get(c.name);
+    if (coupled.has(id)) continue;
     // Cued words were acted on as they were spoken, and a newer sentence may have moved on since.
     if (cued.has(id)) continue;
-    if (c.gone || end.get(id)?.type === 'hide') book.hide(id);
-    else book.show(id, end.get(id)?.n ?? headcount(text, text.indexOf(c.name)), born);
+    if (off(id)) book.hide(id);
+    else book.show(id, count(id, c.name), born);
   }
-  const who = (name) => ids.get(name) ?? idOf(text, name);
+  for (const { p, a, b } of couples) ride(a, b, p, text, born);
   for (const p of places) {
+    if (couples.some((c) => c.p === p)) continue;
     const [a, b] = [who(p.who), who(p.what)];
     if (!a || !b) continue;
     // 躲起来 sends the rabbit off, but 躲在大树后面 says where it went.
@@ -130,7 +172,7 @@ const voice = await mountHud({
     '森林里住着三只小兔子，还有一只狐狸。',
     '忽然天上飘来乌云，下雨了，大家赶紧跑回小屋。',
     '过了一会儿，雨停了，天边出现了一道彩虹。',
-    { text: '这时候，一只长颈鹿骑着一辆红色的自行车，从彩虹下面经过。', gap: 6000 },
+    { text: '这时候，一只长颈鹿骑着一辆红色的自行车，从彩虹下面经过。', gap: 9000 },
     '到了晚上，月亮出来了，满天都是星星，萤火虫也来了，小动物们都睡着了。',
   ],
   demoOptions: { voice: 'zh-CN-XiaoxiaoNeural', gap: 1500 },

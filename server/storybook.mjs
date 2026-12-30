@@ -1,4 +1,4 @@
-import { chatJson, chatStream } from './azure.mjs';
+import { DRAW_MODELS, chatJson, drawStream } from './azure.mjs';
 import { CAST, RELATIONS, isName, sanitizeCast } from '../public/storybook/cues.js';
 import { parseShape } from '../public/storybook/shapes.js';
 
@@ -20,12 +20,12 @@ const SCHEMA = object({
 const CASTING = `You stage a children's pop-up book. From one spoken Chinese sentence, list what should stand on the page.
 cast: every person, animal, plant, vehicle, building or object that is visibly part of the scene. Skip weather, time of day, light, the sky, the ground itself (草地, 路, 河, 海), sounds, feelings, body parts, clothes, abstract things, collective words (大家, 小动物们, 朋友) and pronouns. Empty list if there is nothing.
 - name: the bare noun, copied exactly from the sentence, without number, measure word or adjective: "一只戴帽子的长颈鹿" gives 长颈鹿.
-- same_as: almost always null. A stock figure only when the noun is another word for that very thing: 野兔=rabbit, 明月=moon, 渔船=boat, 松树=tree. A similar thing is not the same: dog, giraffe, plane, boy, snowman are null.
+- same_as: almost always null. A stock figure only when the noun is another word for that very thing: 野兔=rabbit, 明月=moon, 渔船=boat, 松树=tree. A similar thing is not the same: giraffe, tiger, rocket, bus, bicycle, snowman are null.
 - kind: sky = whatever is up in the air, always including 飞机, 火箭 and flying birds or insects; actor = characters, animals, land vehicles and small things; mid = plants, furniture, small buildings; back = very large buildings and landscape.
 - size: height or length on the page, whichever is larger. rabbit 1.7, bear 2.2, bicycle 2.2, giraffe 3, train 3.4, house 2.5, castle 4.2, apple 0.9, plane 2.2.
 - look: only the colour, pattern or clothing the sentence gives it (红色, 戴帽子); never an action, a place or another thing. Usually empty.
 - gone: true if the sentence says it leaves or disappears.
-places: only positions the sentence states, using the same nouns. ride = sits on or in it, on = stands on top of it, behind = stands or hides behind it (passing above, below or through is not behind), down = gets off or comes out (what = what it leaves). Otherwise empty.`;
+places: only positions the sentence states, using the same nouns. ride = rides it, or sits on or in it, also a chair or swing; on = stands on top of it, behind = stands or hides behind it (passing above, below or through is not behind), down = gets off or comes out (what = what it leaves). Otherwise empty.`;
 
 const badRequest = (message) => Object.assign(new Error(message), { status: 400 });
 
@@ -55,7 +55,8 @@ Rules:
 - A living thing seen from the front is built like the fox below. Glue order: tail, body, belly, legs or arms, feet, ears, head, muzzle, and the face last of all, so nothing ever covers the eyes. The body starts under the chin and is no wider than the head; two short feet, never four legs.
 - Every part overlaps the part it is attached to: wings, limbs and tails start inside the body. Neighbouring parts differ in colour, so they can be told apart.
 - 14 to 32 shapes. Far limbs are darker, bellies lighter. Living things have a big head; only they have a face or an eye.
-- No background, ground, shadow, text or second subject.
+- No background, ground, shadow, text or second subject. A vehicle, a mount or a seat asked for alone is empty: nobody on it.
+- "one picture" asks for a rider together with what it rides or sits in, as a single drawing of 24 to 44 shapes. What it rides is seen from the side, facing right; the rider sits upright on it with its head turned to us, so it keeps the large front-view head, face, hat, hood, helmet or ears that make it recognisable, drawn last. The head rests on the shoulders with no gap. Plan the seat first: the hips overlap the seat or back, the near leg comes down in front of it. Animal mount: like the example, never hiding the mount's head. An elephant's head joins its body directly, with a big round ear over the join and the trunk hanging from the front. Bicycle: two big wheels low in the box, the frame between them, the near leg bent down to the pedal, an arm or front leg reaching the handlebar. Chair or swing: seat, back and all its legs in full; the rider, animals too, sits up like a person with an upright body, thighs forward along the seat, lower legs hanging down. Boat, car or basket: draw the rider first, without legs, then the side of the vehicle over its lower half. Keep the features and colours given for each.
 
 Example: 狐狸
 # front view; ears 100-240, head at 256 250 r 110, body at 256 404, tail on the right, feet on 482
@@ -144,6 +145,48 @@ ellipse #fffaf0 202 68 44 38 0
 ellipse #fffaf0 310 68 44 38 0
 ellipse #fffaf0 256 54 52 42 0
 
+Example: one picture: 小男孩 骑着 马
+# side view facing right; horse body at 226 356, neck up to 384 226, head at 410 196; the boy's hips on the back at 210 300, his head at 206 96
+# far legs
+line #8f5930 28 M178 380L172 478
+line #8f5930 28 M310 380L318 478
+# horse tail
+path #5a3427 M118 326C60 330 56 400 40 452C78 452 104 410 132 366Z
+# neck and body
+path #bb7a42 M266 330C320 300 336 250 352 196L432 216C410 270 386 340 336 386Z
+ellipse #bb7a42 226 356 124 58 0
+# near legs and hooves
+line #bb7a42 32 M142 376L134 476
+line #bb7a42 32 M286 380L282 476
+rect #4a3038 114 470 40 22 8
+rect #4a3038 262 470 40 22 8
+rect #4a3038 154 472 36 20 8
+rect #4a3038 300 472 36 20 8
+# horse head: ears, mane, muzzle
+path #8f5930 M388 162L402 112L420 160Z
+path #bb7a42 M364 166L374 112L398 156Z
+ellipse #bb7a42 402 194 54 42 24
+ellipse #f0d3ac 438 216 34 28 24
+ellipse #5a3427 452 210 5 7 0
+eye 408 182 9
+ellipse #ee9a86 392 206 13 9 0
+path #5a3427 M382 146C340 160 330 220 292 300C330 304 352 262 360 226C364 200 372 172 390 158Z
+# rider: trousers and near leg over the horse's side, shoe
+ellipse #4a7fae 212 296 44 30 0
+line #4a7fae 36 M218 302L252 368
+ellipse #d5453c 262 390 26 14 10
+# shirt, arm to the horse's neck
+path #f7c948 M178 162L238 162L254 300L168 300Z
+line #e0ac2e 26 M216 206L286 250
+ellipse #f9d9b9 298 256 15 15 0
+# head: hair behind, face, fringe over the forehead
+ellipse #6b4431 204 96 74 72 0
+ellipse #f9d9b9 212 110 64 62 0
+path #6b4431 M136 96C140 20 270 10 276 88C240 86 220 70 200 66C180 84 160 92 136 96Z
+ellipse #f9d9b9 150 116 14 16 0
+face 226 114 26 8
+line #b0504a 5 M214 142Q226 152 238 142
+
 Example: 公共汽车
 # side view facing right; body 24-488 x 150-420, windows in one row, two wheels touching 492
 rect #d5493f 24 150 464 272 40
@@ -180,15 +223,24 @@ ellipse #ee7f98 246 400 18 18 0
 ellipse #ee7f98 212 366 18 18 0
 ellipse #ee7f98 280 366 18 18 0`;
 
-const MAX_SHAPES = 60;
+const MAX_SHAPES = 70;
+// A drawing that has not begun by then goes to the next model.
+const PATIENCE = 15_000;
+const missing = new Set();
+
+const note = (look) => (look ? ` (${String(look).slice(0, 160)})` : '');
+function brief({ name, look, kind, ride }) {
+  const subject = ride
+    ? `one picture: ${name}${note(look)} ${ride.verb === '骑' ? '骑着' : '坐在'} ${ride.name}${note(ride.look)}`
+    : `${name}${note(look)}`;
+  return subject + (kind === 'sky' ? '; up in the air, side view, no stand' : '');
+}
 
 /** Streams each paper shape as soon as the model has finished writing it, as NDJSON closed by {"done":true}. */
-export async function drawCutout({ name, look, kind }, res) {
-  if (!isName(name)) throw badRequest('Bad name');
+export async function drawCutout(order, res) {
+  if (!isName(order.name) || (order.ride && !isName(order.ride.name))) throw badRequest('Bad name');
   const quit = new AbortController();
   res.on('close', () => quit.abort());
-  const subject = [name, look && `look: ${String(look).slice(0, 60)}`, kind === 'sky' && 'up in the air, side view, no stand'].filter(Boolean).join('; ');
-  let buf = '';
   let n = 0;
   const flush = (rows) => {
     for (const row of rows) {
@@ -198,17 +250,30 @@ export async function drawCutout({ name, look, kind }, res) {
       res.write(JSON.stringify(shape) + '\n');
     }
   };
-  try {
-    for await (const piece of chatStream([{ role: 'system', content: DRAWING }, { role: 'user', content: subject }], quit.signal, 2400)) {
-      const rows = (buf + piece).split('\n');
-      buf = rows.pop();
-      flush(rows);
+  const models = DRAW_MODELS.filter((m) => !missing.has(m));
+  for (const [i, model] of models.entries()) {
+    const late = new AbortController();
+    const timer = i < models.length - 1 && setTimeout(() => late.abort(), PATIENCE);
+    let buf = '';
+    try {
+      for await (const piece of drawStream(model, DRAWING, brief(order), AbortSignal.any([quit.signal, late.signal]), 6000)) {
+        const rows = (buf + piece).split('\n');
+        buf = rows.pop();
+        flush(rows);
+        if (n) clearTimeout(timer);
+      }
+      flush([buf]);
+      if (n) break;
+    } catch (e) {
+      if (quit.signal.aborted) return;
+      if (e.azure === 404) missing.add(model);
+      // Half a drawing cannot be continued in another hand.
+      if (n || i === models.length - 1) throw e;
+      console.warn(`${model} did not draw, trying ${models[i + 1]}:`, e.message);
+    } finally {
+      clearTimeout(timer);
     }
-  } catch (e) {
-    if (quit.signal.aborted) return;
-    throw e;
   }
-  flush([buf]);
   if (n < 4) throw Object.assign(new Error('The model drew nothing usable'), { status: 502 });
   res.end('{"done":true}\n');
 }

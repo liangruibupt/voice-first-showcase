@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Duel, charging, heard } from '../public/duel/logic.js';
 import { cues, forget, idOf, isNews, learn, outcome, sanitizeCast } from '../public/storybook/cues.js';
-import { parseShape } from '../public/storybook/shapes.js';
+import { gather, parseShape } from '../public/storybook/shapes.js';
 import { applyOps, blank, quickMissing, quickOps, sanitizeNames, sanitizeOps } from '../public/paint/scene.js';
 
 const shows = (text) => Object.fromEntries(cues(text).filter((c) => c.type === 'show').map((c) => [c.id, c.n]));
@@ -139,27 +139,54 @@ test('storybook: learnt words cue like built-in ones until they are forgotten', 
   const shown = (text) => cues(text).filter((c) => c.type === 'show').map((c) => [c.id, c.n]);
   try {
     learn('大熊猫', 'new:大熊猫', { kind: 'actor', h: 2 });
-    learn('马', 'new:马', { kind: 'actor', h: 2.4 }, '来了三匹马');
+    learn('羊', 'new:羊', { kind: 'actor', h: 1.7 }, '来了三只羊');
     assert.deepEqual(shown('两只大熊猫来了'), [['new:大熊猫', 2]]);
-    assert.deepEqual(shown('来了三匹马'), [['new:马', 3]]);
-    assert.deepEqual(shown('他马上过了一条马路'), []);
+    assert.deepEqual(shown('来了三只羊'), [['new:羊', 3]]);
+    assert.deepEqual(shown('他穿着羊毛衫喝羊奶'), []);
+    learn('火车站', 'new:火车站', { kind: 'back', h: 3 });
+    assert.deepEqual(shown('火车开进了火车站'), [['train', 1], ['new:火车站', 1]], 'a decoy can still be taught');
   } finally {
     forget('new:大熊猫');
-    forget('new:马');
+    forget('new:羊');
+    forget('new:火车站');
   }
-  assert.deepEqual(shown('来了三匹马'), []);
+  assert.deepEqual(shown('来了三只羊'), []);
+  assert.deepEqual(shown('到了火车站'), []);
   assert.deepEqual(shown('一只大熊来了'), [['bear', 1]]);
 });
 
+test('storybook: common characters are ready to walk on, counted by their measure words', () => {
+  assert.deepEqual(shows('来了三匹马，两只狗，还有一头大象'), { horse: 3, dog: 2, elephant: 1 });
+  assert.deepEqual(shows('池塘边有四只小青蛙和两只鸭子'), { pond: 1, frog: 4, duck: 2 });
+  assert.deepEqual(shows('宇航员坐飞机，小男孩坐火车，小猪追刺猬'), { astronaut: 1, plane: 1, boy: 1, train: 1, pig: 1, hedgehog: 1 });
+  assert.deepEqual(shows('一只狗熊'), { bear: 1 });
+  assert.ok(cues('小马跑走了').some((c) => c.id === 'horse' && c.type === 'hide'));
+});
+
+test('storybook: words that only contain a character bring nobody on or off', () => {
+  for (const text of ['他马上过了一条马路', '大马路上有人卖热狗', '小马虎去了飞机场和火车站', '这是和平的伟大象征']) assert.deepEqual(shows(text), {}, text);
+  assert.ok(!cues('车从大马路开走了').some((c) => c.type === 'hide'));
+  assert.equal(isNews('到了火车站', '火车站'), true);
+});
+
 test('storybook: a casting answer is checked before anyone walks on', () => {
-  const text = '一架飞机、一只小狗、一只野兔和一只狐狸';
+  const text = '一架火箭、一只老虎、一只野兔和一只狐狸';
   const who = (name, same_as, kind, size = 2) => ({ name, same_as, kind, size, look: '', gone: false });
   const { cast, places } = sanitizeCast({
-    cast: [who('飞机', 'boat', 'sky', 99), who('小狗', 'cat', 'actor'), who('野兔', 'rabbit', 'actor'), who('狐狸', 'fox', 'actor'), who('<b>', null, 'actor'), who('雷', null, 'weather')],
-    places: [{ who: '小狗', rel: 'on', what: '飞机' }, { who: '小狗', rel: 'eats', what: '野兔' }, { who: '小狗', rel: 'on', what: '小狗' }],
+    cast: [who('火箭', 'boat', 'sky', 99), who('老虎', 'cat', 'actor'), who('野兔', 'rabbit', 'actor'), who('狐狸', 'fox', 'actor'), who('<b>', null, 'actor'), who('雷', null, 'weather')],
+    places: [{ who: '老虎', rel: 'on', what: '火箭' }, { who: '老虎', rel: 'eats', what: '野兔' }, { who: '老虎', rel: 'on', what: '老虎' }],
   }, text);
-  assert.deepEqual(cast.map((c) => [c.name, c.as]), [['飞机', null], ['小狗', null], ['野兔', 'rabbit']]);
+  assert.deepEqual(cast.map((c) => [c.name, c.as]), [['火箭', null], ['老虎', null], ['野兔', 'rabbit']]);
   assert.equal(cast[0].h, 4.6);
-  assert.deepEqual(places, [{ who: '小狗', rel: 'on', what: '飞机' }]);
+  assert.deepEqual(places, [{ who: '老虎', rel: 'on', what: '火箭' }]);
   assert.deepEqual(sanitizeCast(null, text), { cast: [], places: [] });
+});
+
+test('storybook: a loose head is moved onto its body, attached and far-off pieces stay', () => {
+  const n = 64;
+  const box = (x, y, w, h) => Uint8Array.from({ length: n * n }, (_, p) => (p % n >= x && p % n < x + w && p / n >= y && p / n < y + h ? 1 : 0));
+  const [body, leg, head, eye, cloud] = gather([box(20, 30, 20, 20), box(24, 48, 4, 12), box(24, 10, 12, 12), box(28, 14, 2, 2), box(0, 0, 4, 4)], n);
+  assert.deepEqual([body, leg, cloud], [[0, 0], [0, 0], [0, 0]]);
+  assert.deepEqual(head, eye, 'what is glued to the head moves with it');
+  assert.ok(head[1] > 9 && head[1] < 13 && Math.abs(head[0]) < 3, `moved by ${head}`);
 });

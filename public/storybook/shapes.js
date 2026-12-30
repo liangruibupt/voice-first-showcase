@@ -16,3 +16,48 @@ export function parseShape(row) {
   if ((t === 'path' || t === 'line') && HEX.test(a[0]) && d.length < 1200 && PATH.test(d)) return ok({ t, c: a[0], w, d });
   return null;
 }
+
+/**
+ * A model sometimes leaves a head floating above its shoulders. Given one n x n mask per shape (non-zero where it has
+ * paint), returns how far to move each shape, in mask pixels, so that every loose piece overlaps the largest one.
+ * Pieces further away than `reach` are left alone.
+ */
+export function gather(masks, n, reach = n * 0.2) {
+  const group = masks.map((_, i) => i);
+  const owner = new Int32Array(n * n).fill(-1);
+  masks.forEach((m, i) => {
+    for (let p = 0; p < n * n; p++) {
+      if (!m[p]) continue;
+      if (owner[p] < 0) owner[p] = i;
+      const [a, b] = [group[owner[p]], group[i]];
+      if (a !== b) group.forEach((g, k) => { if (g === b) group[k] = a; });
+    }
+  });
+  const pieces = [...new Set(group)].map((id) => {
+    const on = new Set();
+    masks.forEach((m, i) => { if (group[i] === id) for (let p = 0; p < n * n; p++) if (m[p]) on.add(p); });
+    const rim = [...on].filter((p) => ![p - 1, p + 1, p - n, p + n].every((q) => on.has(q))).map((p) => [p % n, Math.floor(p / n)]);
+    return { id, area: on.size, rim };
+  }).filter((p) => p.area).sort((a, b) => b.area - a.area);
+  const moves = masks.map(() => [0, 0]);
+  const main = pieces.shift()?.rim;
+  while (pieces.length) {
+    let best = { d: Infinity };
+    for (const piece of pieces) {
+      for (const [x, y] of piece.rim) {
+        for (const [u, v] of main) {
+          const d = Math.hypot(u - x, v - y);
+          if (d < best.d) best = { d, piece, dx: u - x, dy: v - y };
+        }
+      }
+    }
+    const { d, piece, dx, dy } = best;
+    if (d > reach) break;
+    // Tuck it in a little, so that it is glued on rather than just touching.
+    const k = 1 + Math.min(n * 0.03, Math.sqrt(piece.area) * 0.2) / d;
+    group.forEach((g, i) => { if (g === piece.id) moves[i] = [dx * k, dy * k]; });
+    main.push(...piece.rim.map(([x, y]) => [x + dx * k, y + dy * k]));
+    pieces.splice(pieces.indexOf(piece), 1);
+  }
+  return moves;
+}

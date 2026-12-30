@@ -19,11 +19,10 @@ const DEMOS = {
     shot: { when: () => __demo.book.night && __demo.book.weather.firefly, delay: 2600 },
     check: () => {
       const n = (id) => __demo.book.items.filter((i) => i.id === id && !i.leaving).length;
-      const rider = __demo.book.items.find((i) => i.id === 'new:长颈鹿' && !i.leaving);
-      const drawn = (id) => n(id) === 1 && __demo.book.tops.has(id);
+      const riding = 'pose:new:长颈鹿>new:自行车';
       return [
-        ['a giraffe and a bicycle were drawn on the spot', drawn('new:长颈鹿') && drawn('new:自行车')],
-        ['the giraffe rides the bicycle', rider?.host?.rel === 'ride' && rider.host.item.id === 'new:自行车'],
+        ['a giraffe riding a bicycle was drawn on the spot, as one picture', n(riding) === 1 && __demo.book.colours.has(riding)],
+        ['neither of them stands there a second time', n('new:长颈鹿') === 0 && n('new:自行车') === 0],
         ['three rabbits and a fox are on the page', n('rabbit') === 3 && n('fox') === 1],
         ['the rain stopped and a rainbow came out', !__demo.book.weather.rain && n('rainbow') === 1],
         ['night fell with moon, stars and fireflies', __demo.book.night && n('moon') === 1 && n('star') > 3 && __demo.book.weather.firefly],
