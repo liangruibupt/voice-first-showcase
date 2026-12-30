@@ -149,6 +149,21 @@ test('jewelry stock: an unclear kind lists its candidates, and partials wait for
   assert.equal(heard('再看这条珍珠项链', 'ruby', { final: false }), 'pearl');
 });
 
+test('jewelry stock: a bare kind or stone is enough, unless it is said in passing', () => {
+  for (const [text, want, current] of [
+    ['有需要手链的吗', 'sapphire'], ['手链', 'sapphire'], ['要不要来条手链', 'sapphire'], ['有需要手练的吗', 'sapphire'], ['你们没有手链吗', 'sapphire'], ['想要珍珠的姐妹', 'pearl'],
+    ['有需要胸针的吗', '!胸针'], ['项链', 'diamond|pearl'], ['项链有两条，你们想先看哪条', 'diamond|pearl'], ['珍珠项链来了，这条项链很亮', 'pearl'], ['换另一条项链看看', 'diamond', 'pearl'],
+    ...['下单送手链', '搭配手链更好看', '不要手链', '我自己的手链戴了三年', '手链讲完了', '戒指、项链、手链都有', '主石是钻石', '新手练习一下'].map((t) => [t, '-']),
+  ]) assert.equal(heard(text, current), want, text);
+  assert.equal(heard('有需要项链的吗', 'ruby', { inStock: (p) => p.id !== 'diamond' }), 'pearl');
+  assert.equal(heard('项链', 'ruby', { final: false }), '-');
+});
+
+test('jewelry stock: a short reply answers which one', () => {
+  const asking = [piece('diamond'), piece('pearl')];
+  for (const [text, want] of [['钻石的', 'diamond'], ['珍珠那条', 'pearl'], ['第二款', 'pearl'], ['便宜一点的', 'pearl'], ['不要钻石的，要珍珠的', 'pearl'], ['黄金的', '!黄金项链'], ['大家不要着急', '-'], ['直播价12800元', '-']]) assert.equal(heard(text, 'ruby', { asking }), want, text);
+});
+
 test('jewelry stock: a price said after an unlisted piece is not checked against the card', () => {
   const claim = (t) => hear(t, CATALOG, { current: ruby }).claim;
   assert.deepEqual(audit('来看黄金戒指，直播价八千元，还能保值', ruby, claim('来看黄金戒指，直播价八千元，还能保值')).alerts.map((a) => a.key), ['invest']);

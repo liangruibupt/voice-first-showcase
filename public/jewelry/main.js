@@ -26,8 +26,10 @@ let lineAt = 0;
 let counted = 0;
 let early = false; // a partial already raised the message; the final may take it back
 let held = null; // what the host is talking about instead of the card; prices are not taken until a listed piece is named
+let asking = null; // the pieces to choose from while 哪一款 has no answer yet
 const seen = [];
 const missed = [];
+const turns = [];
 
 const now = () => (began ? (performance.now() - began) / 1000 : 0);
 const stamp = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -78,19 +80,29 @@ function paintShelf(maybe = []) {
 
 let noticeTimer = 0;
 /** A short message for the host; `offers` are pieces to say or tap instead. */
-function notify(title, body, offers = [], maybe = []) {
+function notify(title, body, offers = [], maybe = [], stay = 8000) {
   clearTimeout(noticeTimer);
   const picks = el('div');
   picks.append(...new Set(offers.filter(Boolean)).values().map((p) => {
-    const b = el('button', '', p.type);
+    const b = el('button', '', asking ? `继续讲${p.type}` : p.type);
     b.onclick = () => choose(p);
+    if (!asking?.includes(p)) return b;
+    const from = show.stills[p.id];
+    const still = el('canvas');
+    still.width = from.width;
+    still.height = from.height;
+    still.getContext('2d').drawImage(from, 0, 0);
+    const words = el('span');
+    words.append(el('b', '', p.type), el('small', '', `第 ${asking.indexOf(p) + 1} 款 · ¥${yuan(p.price)}`));
+    b.className = 'pick';
+    b.replaceChildren(still, words);
     return b;
   }));
   $('notice').replaceChildren(el('strong', '', title), el('p', '', body), picks);
   $('notice').hidden = false;
   $('alert').hidden = !alert;
   paintShelf(maybe);
-  noticeTimer = setTimeout(hush, 8000);
+  noticeTimer = setTimeout(hush, stay);
 }
 function hush() {
   clearTimeout(noticeTimer);
@@ -98,6 +110,7 @@ function hush() {
   $('alert').hidden = false;
   paintShelf();
 }
+const ask = (body, extra = []) => notify(`${held}有 ${asking.length} 款，说哪一款？`, body, [...asking, ...extra], asking, 20000);
 const tellSold = (p) => notify(`${p.type}已售罄`, '卡片已标出售罄，不能再下单。', [CATALOG.find((q) => q !== p && desk[q.id].stock)]);
 
 /** The piece the host is now talking about, whether named or tapped. */
@@ -110,7 +123,7 @@ function settle(p) {
   clip(`${p.name} 上场`);
 }
 function choose(p) {
-  held = null;
+  held = asking = null;
   hush();
   if (began) {
     lineAt = now();
@@ -204,12 +217,14 @@ const LINES = [
   { text: '今天直播间只要一万零八百元！', gap: 1500 },
   { text: '说错了，直播价是一万两千八百元。', gap: 1500 },
   { text: '来，三，二，一，上链接！', gap: 2600 },
-  { text: '接下来看这条钻石项链，主石一克拉，你看这个火彩。', gap: 3400 },
+  { text: '有想看项链的吗？', gap: 2600 },
+  { text: '先看这条钻石项链，主石一克拉，你看这个火彩。', gap: 3400 },
   { text: '再看这只翡翠手镯，冰种，还带着飘绿花。', gap: 3600 },
   { text: '有姐妹问，黄金戒指有吗？', gap: 3000 },
   { text: '今天没有，不过这条海水珍珠项链，每一颗都是正圆，光泽特别好。', gap: 3400 },
   { text: '这对祖母绿耳坠，用的是阶梯式切割。', gap: 3000 },
-  { text: '最后是这条蓝宝石手链，皇家蓝，直播价一万五千八百元。', gap: 2500 },
+  { text: '有需要手链的吗？', gap: 2600 },
+  { text: '这条蓝宝石手链，皇家蓝，直播价一万五千八百元。', gap: 2500 },
 ];
 
 const voice = await mountHud({ placeholder: '像平时直播一样讲，画面会跟着你走', demo: LINES, demoOptions: { voice: 'zh-CN-XiaoxiaoNeural' } });
@@ -218,7 +233,7 @@ voice.on('state', ({ value }) => {
   if ((value === 'listening' || value === 'demo') && !began) began = performance.now();
 });
 voice.on('speech', () => (lineAt = now()));
-const listen = (text, final) => hear(text, CATALOG, { current: settled ?? product, seen, final, inStock: (p) => desk[p.id].stock > 0 });
+const listen = (text, final) => hear(text, CATALOG, { current: settled ?? product, seen, final, asking, inStock: (p) => desk[p.id].stock > 0 });
 const lost = ({ missing: m }) => notify(`没有上架：${m.name}`, m.near ? '卡片没换，价格先不记。可以说：' : '卡片没换，价格先不记。', [m.near, settled ?? product]);
 
 voice.on('partial', ({ text }) => {
@@ -238,7 +253,7 @@ voice.on('final', ({ text }) => {
   // A partial may have misheard a name and changed the piece; the finished sentence decides.
   const h = listen(text, true);
   const p = h.item ?? settled ?? product;
-  if (h.item || h.closed) held = null;
+  if (h.item || h.closed || h.missing) held = asking = null;
   const blocked = held;
   settle(p);
   const claim = blocked ? '' : h.claim;
@@ -263,15 +278,20 @@ voice.on('final', ({ text }) => {
   if (h.missing) {
     held = h.missing.name;
     missed.push({ name: held, card: p.id });
-  } else if (h.many) held = h.many[0].type.slice(-2);
+  } else if (h.many) {
+    held = h.many[0].type.slice(-2);
+    asking = h.many;
+  }
+  turns.push({ text, card: p.id, asking: asking?.map((x) => x.id) ?? null });
   paintPrice();
   if (found.length) tell(found[0]);
   else if (alert && (alert.key !== 'price' || priced)) tell(null);
 
   if (h.missing) lost(h);
-  else if (h.many) notify(`${held}有 ${h.many.length} 款`, '说全名才会换：', h.many, h.many);
+  else if (h.many) ask(`说“${asking[0].type.slice(0, -2)}的”或“第一款”，也可以点。`);
+  else if (h.also) notify(`正在讲${p.type}`, '想换一款，说名字或点一下：', h.also, h.also);
   else if (h.end) notify('已经是最后一款', '说名字可以回到前面的商品。');
-  else if (blocked && (prices(text).length || carats(text).length || goesLive(text))) notify('这句没有记到卡片上', `刚才说的是${blocked}。要接着讲，先说：`, [p]);
+  else if (blocked && (prices(text).length || carats(text).length || goesLive(text))) asking ? ask('刚才的话没有记到卡片上，先选一款。', [p]) : notify('这句没有记到卡片上', `刚才说的是${blocked}。要接着讲，先说：`, [p]);
   else if (h.item && !d.stock) tellSold(p);
   else if (h.item || h.closed || early) hush();
   early = false;
@@ -302,4 +322,4 @@ requestAnimationFrame(function loop(t) {
   }
   requestAnimationFrame(loop);
 });
-window.__demo = { desk, clips, alerts, missed, show, get product() { return product?.id; } };
+window.__demo = { desk, clips, alerts, missed, turns, show, get product() { return product?.id; } };

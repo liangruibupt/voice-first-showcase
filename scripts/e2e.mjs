@@ -64,6 +64,7 @@ const DEMOS = {
         ['the corrected price and the 3-2-1 launch went through', d.desk.ruby.priced && d.desk.ruby.live],
         ['the shelf lists every piece and marks the one on the card', document.querySelectorAll('#shelf button').length === 6 && document.querySelector('#shelf .now b').textContent === '蓝宝石手链'],
         [`a piece not in stock was reported and the card stayed (${JSON.stringify(d.missed)})`, d.missed.length === 1 && d.missed[0].name === '黄金戒指' && d.missed[0].card === 'jade'],
+        ['a bare 手链 brought the bracelet, and a bare 项链 asked which one', d.turns.some((t) => /需要手链/.test(t.text) && t.card === 'sapphire') && d.turns.some((t) => /项链的吗/.test(t.text) && t.card === 'ruby' && t.asking?.join() === 'diamond,pearl')],
         ['all six pieces came on in order', d.clips.map((c) => c.product).filter((p, i, a) => p !== a[i - 1]).join() === '绛雪,星落,春水,潮汐,雨林,夜航'],
       ];
     },
